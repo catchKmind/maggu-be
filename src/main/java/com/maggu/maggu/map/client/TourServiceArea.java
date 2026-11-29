@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum TourServiceArea {
 
-    SEOUL(11, "서울특별시"),
+    SEOUL(11, "서울특별시");
 
     // TODO: DB 이전 후 활성화
 //    JEONNAM_GWANGJU(12, "전남광주통합특별시"),
@@ -22,13 +22,13 @@ public enum TourServiceArea {
 //
 //    ULSAN(31, "울산광역시"),
 
-    GYEONGGI(41, "경기도"),
+//    GYEONGGI(41, "경기도"),
 
 //    CHUNGBUK(43, "충청북도"),
 //    CHUNGNAM(44, "충청남도"),
 
-    GYEONGBUK(47, "경상북도"),
-    GYEONGNAM(48, "경상남도"),
+//    GYEONGBUK(47, "경상북도"),
+//    GYEONGNAM(48, "경상남도"),
 
 //    JEJU(50, "제주특별자치도"),
 //
@@ -36,7 +36,7 @@ public enum TourServiceArea {
 //
 //    JEONBUK(52, "전북특별자치도"),
 
-    SEJONG(36110, "세종특별자치시");
+//    SEJONG(36110, "세종특별자치시");
 
     private final int lDongRegnCd;
     private final String koName;
