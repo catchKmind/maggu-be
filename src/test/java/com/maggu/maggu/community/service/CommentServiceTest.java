@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -117,6 +118,62 @@ class CommentServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(ex -> ((BusinessException) ex).getErrorCode())
                     .isEqualTo(ErrorCode.COMMENT_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    @DisplayName("deleteComment")
+    class DeleteComment {
+
+        @Test
+        @DisplayName("원댓글을 삭제하면 대댓글도 함께 숨긴다")
+        void deletesRootAndReplies() {
+            AppUser writer = appUser(1L);
+            Post post = post(10L, writer);
+            Comment root = comment(1L, post, writer, null, "원댓글");
+            given(postQueryService.getActivePost(10L)).willReturn(post);
+            given(commentRepository.findById(1L)).willReturn(Optional.of(root));
+
+            var result = commentService.deleteComment(writer, 10L, 1L);
+
+            assertThat(result.getCommentId()).isEqualTo(1L);
+            assertThat(result.isDeleted()).isTrue();
+            assertThat(root.isDeleted()).isTrue();
+            verify(commentRepository).markRepliesDeleted(1L);
+        }
+
+        @Test
+        @DisplayName("대댓글만 삭제하면 원댓글 스레드는 유지한다")
+        void deletesReplyOnly() {
+            AppUser writer = appUser(2L);
+            Post post = post(10L, appUser(1L));
+            Comment root = comment(1L, post, appUser(1L), null, "원댓글");
+            Comment reply = comment(2L, post, writer, root, "대댓글");
+            given(postQueryService.getActivePost(10L)).willReturn(post);
+            given(commentRepository.findById(2L)).willReturn(Optional.of(reply));
+
+            var result = commentService.deleteComment(writer, 10L, 2L);
+
+            assertThat(result.getCommentId()).isEqualTo(2L);
+            assertThat(reply.isDeleted()).isTrue();
+            assertThat(root.isDeleted()).isFalse();
+            verify(commentRepository, never()).markRepliesDeleted(any());
+        }
+
+        @Test
+        @DisplayName("다른 사람 댓글은 삭제할 수 없다")
+        void rejectsOtherUsersComment() {
+            AppUser writer = appUser(1L);
+            AppUser other = appUser(2L);
+            Post post = post(10L, writer);
+            Comment root = comment(1L, post, writer, null, "원댓글");
+            given(postQueryService.getActivePost(10L)).willReturn(post);
+            given(commentRepository.findById(1L)).willReturn(Optional.of(root));
+
+            assertThatThrownBy(() -> commentService.deleteComment(other, 10L, 1L))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getErrorCode())
+                    .isEqualTo(ErrorCode.COMMENT_ACCESS_DENIED);
         }
     }
 

@@ -3,6 +3,7 @@ package com.maggu.maggu.community.controller;
 import com.maggu.maggu.community.dto.request.CommentCreateRequest;
 import com.maggu.maggu.community.dto.request.StickerReactionRequest;
 import com.maggu.maggu.community.dto.response.CommentCreateResponse;
+import com.maggu.maggu.community.dto.response.CommentDeleteResponse;
 import com.maggu.maggu.community.dto.response.CommentLikeResponse;
 import com.maggu.maggu.community.dto.response.CommentResponse;
 import com.maggu.maggu.community.dto.response.StickerReactionResponse;
@@ -14,6 +15,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,6 +50,16 @@ public class CommentController {
             @Parameter(description = "게시글 ID", example = "1") @PathVariable Long postId
     ) {
         return commentService.getComments(postId, user);
+    }
+
+    @DeleteMapping("/comments/{commentId}")
+    @Operation(summary = "댓글 삭제", description = "작성자 본인만 삭제 가능. 원댓글을 지우면 그 아래 대댓글도 함께 숨긴다.")
+    public CommentDeleteResponse deleteComment(
+            @CurrentUser AppUser user,
+            @Parameter(description = "게시글 ID", example = "1") @PathVariable Long postId,
+            @Parameter(description = "댓글 ID", example = "1") @PathVariable Long commentId
+    ) {
+        return commentService.deleteComment(user, postId, commentId);
     }
 
     @PostMapping("/comments/{commentId}/like")

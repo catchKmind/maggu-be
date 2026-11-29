@@ -46,6 +46,7 @@ public enum ErrorCode {
     // Comment
     COMMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "COMMENT-001", "댓글을 찾을 수 없습니다."),
     COMMENT_REPLY_DEPTH_EXCEEDED(HttpStatus.BAD_REQUEST, "COMMENT-002", "대댓글에는 답글을 달 수 없습니다."),
+    COMMENT_ACCESS_DENIED(HttpStatus.FORBIDDEN, "COMMENT-003", "본인이 작성한 댓글만 삭제할 수 있습니다."),
 
     // Folder / Scrap
     FOLDER_NOT_FOUND(HttpStatus.NOT_FOUND, "FOLDER-001", "폴더를 찾을 수 없습니다."),

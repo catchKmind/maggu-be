@@ -2,6 +2,7 @@ package com.maggu.maggu.community.service;
 
 import com.maggu.maggu.community.dto.request.CommentCreateRequest;
 import com.maggu.maggu.community.dto.response.CommentCreateResponse;
+import com.maggu.maggu.community.dto.response.CommentDeleteResponse;
 import com.maggu.maggu.community.dto.response.CommentLikeResponse;
 import com.maggu.maggu.community.dto.response.CommentResponse;
 import com.maggu.maggu.community.entity.Comment;
@@ -52,6 +53,30 @@ public class CommentService {
         return CommentCreateResponse.builder()
                 .commentId(comment.getId())
                 .parentCommentId(parent != null ? parent.getId() : null)
+                .build();
+    }
+
+    @Transactional
+    public CommentDeleteResponse deleteComment(AppUser requester, Long postId, Long commentId) {
+        Post post = postQueryService.getActivePost(postId);
+        Comment comment = commentRepository.findById(commentId)
+                .filter(c -> !c.isDeleted())
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
+        if (comment.getPost() == null || !post.getId().equals(comment.getPost().getId())) {
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        }
+        if (!comment.isWrittenBy(requester)) {
+            throw new BusinessException(ErrorCode.COMMENT_ACCESS_DENIED);
+        }
+
+        comment.markDeleted();
+        if (!comment.isReply()) {
+            commentRepository.markRepliesDeleted(comment.getId());
+        }
+
+        return CommentDeleteResponse.builder()
+                .commentId(commentId)
+                .deleted(true)
                 .build();
     }
 
