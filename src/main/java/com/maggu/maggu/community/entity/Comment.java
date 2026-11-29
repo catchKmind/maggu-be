@@ -71,6 +71,13 @@ public class Comment extends BaseEntity {
         return this.parentComment != null;
     }
 
+    public boolean isWrittenBy(AppUser requester) {
+        if (requester == null || this.user == null) {
+            return false;
+        }
+        return this.user.getId().equals(requester.getId());
+    }
+
     public boolean shouldAutoHide() {
         return this.reportCount >= MAX_REPORT_COUNT;
     }
