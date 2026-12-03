@@ -11,7 +11,7 @@ import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.response.CursorPageResponse;
 import com.maggu.maggu.map.cache.TourSpotCache;
-import com.maggu.maggu.map.client.TourSpot;
+import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.AutocompleteCandidateResponse;
 import com.maggu.maggu.post.entity.Post;
 import com.maggu.maggu.post.repository.PostRepository;
@@ -47,7 +47,7 @@ public class MapSearchService {
     public List<AutocompleteCandidateResponse> getAutocompleteCandidates(String keyword, AppLocale locale) {
         String normalizeKeyword = normalizeKeyword(keyword);
 
-        List<TourSpot> spots = tourSpotCache.findByKeyword(
+        List<TourSpotItem> spots = tourSpotCache.findByKeyword(
                 resolveLocale(locale), normalizeKeyword, AUTOCOMPLETE_MAX_RESULTS);
 
         return spots.stream()
@@ -117,7 +117,7 @@ public class MapSearchService {
         List<String> contentIds = isPopularKeyword(normalizeKeyword)
                 ? postRepository.findTopTourismContentIdsByScrapCount(SPOTS_MAX_RESULTS)
                 : tourSpotCache.findByKeyword(resolved, normalizeKeyword, SPOTS_MAX_RESULTS).stream()
-                .map(TourSpot::contentId)
+                .map(TourSpotItem::contentId)
                 .toList();
 
         return contentIds.stream()

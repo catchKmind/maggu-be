@@ -7,7 +7,7 @@ import com.maggu.maggu.map.cache.OngoingFestivalCache;
 import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
-import com.maggu.maggu.map.client.TourSpot;
+import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.MapPostFeature;
 import com.maggu.maggu.map.dto.MapPostsResponse;
 import com.maggu.maggu.map.dto.MapSpotDetail;
@@ -63,7 +63,7 @@ class MapServiceTest {
         @Test
         @DisplayName("bbox 안의 스팟을 GeoJSON FeatureCollection으로 변환해 반환한다")
         void getMapSpots() {
-            TourSpot spot = new TourSpot("126234", ContentType.TOURIST_ATTRACTION, "남산타워", null, 127.05, 37.55);
+            TourSpotItem spot = new TourSpotItem("126234", ContentType.TOURIST_ATTRACTION, "남산타워", null, 127.05, 37.55);
             given(spotCache.findInBbox(AppLocale.KO, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
 
             MapSpotsResponse response = mapService.getMapSpots(37.4, 126.8, 37.7, 127.2);
@@ -84,7 +84,7 @@ class MapServiceTest {
         @Test
         @DisplayName("진행 중인 축제 contentId면 isOngoingEvent가 true다")
         void marksOngoingFestivalAsOngoingEvent() {
-            TourSpot spot = new TourSpot("126234", ContentType.FESTIVAL, "막꾸 축제", null, 127.05, 37.55);
+            TourSpotItem spot = new TourSpotItem("126234", ContentType.FESTIVAL, "막꾸 축제", null, 127.05, 37.55);
             given(spotCache.findInBbox(AppLocale.KO, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
             given(ongoingFestivalCache.isOngoing(AppLocale.KO, "126234")).willReturn(true);
 
@@ -96,7 +96,7 @@ class MapServiceTest {
         @Test
         @DisplayName("lang=EN이면 진행 중 축제 여부도 EN 캐시로 조회한다")
         void checksOngoingFestivalWithRequestLocale() {
-            TourSpot spot = new TourSpot("264337", ContentType.FESTIVAL, "Maggu Festival", null, 127.05, 37.55);
+            TourSpotItem spot = new TourSpotItem("264337", ContentType.FESTIVAL, "Maggu Festival", null, 127.05, 37.55);
             given(spotCache.findInBbox(AppLocale.EN, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
             given(ongoingFestivalCache.isOngoing(AppLocale.EN, "264337")).willReturn(true);
 
@@ -384,10 +384,10 @@ class MapServiceTest {
 
             assertThat(response).isEqualTo(detail);
 
-            ArgumentCaptor<TourSpot> captor = ArgumentCaptor.forClass(TourSpot.class);
+            ArgumentCaptor<TourSpotItem> captor = ArgumentCaptor.forClass(TourSpotItem.class);
             verify(spotCache).put(eq(AppLocale.KO), captor.capture());
 
-            TourSpot cached = captor.getValue();
+            TourSpotItem cached = captor.getValue();
             assertThat(cached.contentId()).isEqualTo("126234");
             assertThat(cached.contentType()).isEqualTo(ContentType.TOURIST_ATTRACTION);
             assertThat(cached.title()).isEqualTo("남산타워");

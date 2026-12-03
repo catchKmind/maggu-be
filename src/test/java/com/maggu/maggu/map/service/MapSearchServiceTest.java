@@ -9,7 +9,7 @@ import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.response.CursorPageResponse;
 import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
-import com.maggu.maggu.map.client.TourSpot;
+import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.AutocompleteCandidateResponse;
 import com.maggu.maggu.map.dto.MapSpotDetail;
 import com.maggu.maggu.post.dto.enums.FeedSort;
@@ -68,7 +68,7 @@ class MapSearchServiceTest {
         @Test
         @DisplayName("캐시에서 매칭된 스팟을 자동완성 후보 응답으로 변환해 반환한다")
         void returnsCandidatesConvertedFromMatchedSpots() {
-            TourSpot spot = new TourSpot("126234", ContentType.TOURIST_ATTRACTION, "해운대해수욕장", null, 129.16, 35.16);
+            TourSpotItem spot = new TourSpotItem("126234", ContentType.TOURIST_ATTRACTION, "해운대해수욕장", null, 129.16, 35.16);
             given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, AUTOCOMPLETE_MAX_RESULTS)).willReturn(List.of(spot));
 
             List<AutocompleteCandidateResponse> result = mapSearchService.getAutocompleteCandidates(KEYWORD);
@@ -306,9 +306,9 @@ class MapSearchServiceTest {
         @Test
         @DisplayName("캐시에서 매칭된 스팟마다 상세를 조회해 리스트로 반환한다")
         void returnsSpotDetailsForMatchedSpots() {
-            TourSpot first = TourSpot.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
+            TourSpotItem first = TourSpotItem.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
                     .title("해운대해수욕장").mapX(129.16).mapY(35.16).build();
-            TourSpot second = TourSpot.builder().contentId("126235").contentType(ContentType.RESTAURANT)
+            TourSpotItem second = TourSpotItem.builder().contentId("126235").contentType(ContentType.RESTAURANT)
                     .title("해운대암소갈비집").mapX(129.17).mapY(35.17).build();
             given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of(first, second));
 
@@ -346,9 +346,9 @@ class MapSearchServiceTest {
         @Test
         @DisplayName("상세 조회 중 특정 장소가 MAP_CONTENT_NOT_FOUND면 그 장소만 건너뛰고 나머지는 반환한다")
         void skipsSpotWhenNotFoundAndReturnsRest() {
-            TourSpot missing = TourSpot.builder().contentId("999").contentType(ContentType.TOURIST_ATTRACTION)
+            TourSpotItem missing = TourSpotItem.builder().contentId("999").contentType(ContentType.TOURIST_ATTRACTION)
                     .title("해운대사라진곳").mapX(129.0).mapY(35.0).build();
-            TourSpot found = TourSpot.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
+            TourSpotItem found = TourSpotItem.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
                     .title("해운대해수욕장").mapX(129.16).mapY(35.16).build();
             given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of(missing, found));
 
@@ -364,7 +364,7 @@ class MapSearchServiceTest {
         @Test
         @DisplayName("상세 조회 중 MAP_CONTENT_NOT_FOUND가 아닌 BusinessException이 발생하면 그대로 전파한다")
         void propagatesOtherBusinessExceptions() {
-            TourSpot spot = TourSpot.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
+            TourSpotItem spot = TourSpotItem.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
                     .title("해운대해수욕장").mapX(129.16).mapY(35.16).build();
             given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of(spot));
             given(mapService.getMapSpotDetail("126234", AppLocale.KO))

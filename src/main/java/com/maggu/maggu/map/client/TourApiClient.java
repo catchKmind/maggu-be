@@ -145,11 +145,11 @@ public class TourApiClient {
         }
     }
 
-    public List<TourSpot> findAllByArea(TourServiceArea area) {
+    public List<TourSpotItem> findAllByArea(TourServiceArea area) {
         return findAllByArea(area, AppLocale.KO);
     }
 
-    public List<TourSpot> findAllByArea(TourServiceArea area, AppLocale locale) {
+    public List<TourSpotItem> findAllByArea(TourServiceArea area, AppLocale locale) {
         String rawBody = requestAreaBasedListRawBody(area, resolveLocale(locale));
 
         return parseAreaSpots(rawBody);
@@ -165,7 +165,7 @@ public class TourApiClient {
      * 좌표+반경 안의 관광지 후보 조회
      * contentTypeId가 null이면 타입 제한 없이 조회함
      */
-    public List<TourSpot> findByLocation(
+    public List<TourSpotItem> findByLocation(
             double mapX, double mapY, int radiusMeters, Integer contentTypeId, int numOfRows) {
 
         String rawBody = requestLocationBasedListRawBody(
@@ -380,11 +380,11 @@ public class TourApiClient {
     }
 
     private Optional<ContentType> parseContentType(String rawBody) {
-        List<TourSpot> spots = parseSpots(rawBody);
+        List<TourSpotItem> spots = parseSpots(rawBody);
         return spots.isEmpty() ? Optional.empty() : Optional.of(spots.get(0).contentType());
     }
 
-    private List<TourSpot> parseAreaSpots(String rawBody) {
+    private List<TourSpotItem> parseAreaSpots(String rawBody) {
         TourApiRawResponse<AreaBasedItem> response = validateRawResponse(AreaBasedItem.class, rawBody);
 
         return response.response().body().items().stream()
@@ -393,7 +393,7 @@ public class TourApiClient {
                 .toList();
     }
 
-    private List<TourSpot> parseSpots(String rawBody) {
+    private List<TourSpotItem> parseSpots(String rawBody) {
         TourApiRawResponse<LocationBasedItem> response = validateRawResponse(LocationBasedItem.class, rawBody);
 
         try {
@@ -486,9 +486,9 @@ public class TourApiClient {
     }
 
     // 대량 배치 중 항목 하나가 깨져도 전체를 실패시키지 않음
-    private TourSpot toAreaSpotOrNull(AreaBasedItem item) {
+    private TourSpotItem toAreaSpotOrNull(AreaBasedItem item) {
         try {
-            return new TourSpot(
+            return new TourSpotItem(
                     item.contentId(),
                     ContentType.fromId(Integer.parseInt(item.contentTypeId())),
                     item.title(),
@@ -519,8 +519,8 @@ public class TourApiClient {
         }
     }
 
-    private TourSpot toSpot(LocationBasedItem item) {
-        return new TourSpot(
+    private TourSpotItem toSpot(LocationBasedItem item) {
+        return new TourSpotItem(
                 item.contentId(),
                 ContentType.fromId(Integer.parseInt(item.contentTypeId())),
                 item.title(),

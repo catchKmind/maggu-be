@@ -5,7 +5,7 @@ import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.TourApiClient;
 import com.maggu.maggu.map.client.TourServiceArea;
-import com.maggu.maggu.map.client.TourSpot;
+import com.maggu.maggu.map.client.TourSpotItem;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -56,7 +56,7 @@ public class TourSpotCacheScheduler {
     private void refresh(AppLocale locale) {
         for (TourServiceArea tourServiceArea : TourServiceArea.values()) {
             try {
-                List<TourSpot> spots = tourApiClient.findAllByArea(tourServiceArea, locale);
+                List<TourSpotItem> spots = tourApiClient.findAllByArea(tourServiceArea, locale);
                 tourSpotCache.putAll(locale, spots);
                 log.info("[MAP] {} 지역 적재 완료({}건) locale={}", tourServiceArea.getKoName(), spots.size(), locale);
             } catch (BusinessException e) {
