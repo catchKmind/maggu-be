@@ -3,7 +3,7 @@ package com.maggu.maggu.map.client;
 import lombok.Builder;
 
 @Builder
-public record TourSpot(
+public record TourSpotItem(
         String contentId,
 
         ContentType contentType,
