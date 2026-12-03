@@ -5,7 +5,7 @@ import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.response.CursorPageResponse;
 import com.maggu.maggu.map.cache.TourSpotCache;
-import com.maggu.maggu.map.client.TourSpot;
+import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
 import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
@@ -76,7 +76,7 @@ public class PlaceScrapService {
 
         CursorPageResponse<PlaceScrapResponse> page = CursorPageResponse.of(fetched, size, scrap -> PlaceScrapCursor.from(scrap).encode())
                 .map(scrap -> {
-                    TourSpot spot = tourSpotCache.findByContentId(locale, scrap.getTourismContentId())
+                    TourSpotItem spot = tourSpotCache.findByContentId(locale, scrap.getTourismContentId())
                             .orElse(null); // 캐시에 없으면 null
                     return toResponse(scrap, spot);
                 });
@@ -97,7 +97,7 @@ public class PlaceScrapService {
                 .build();
     }
 
-    private static PlaceScrapResponse toResponse(PlaceScrap placeScrap, TourSpot spot) {
+    private static PlaceScrapResponse toResponse(PlaceScrap placeScrap, TourSpotItem spot) {
         return PlaceScrapResponse.builder()
                 .placeScrapId(placeScrap.getId())
                 .tourismContentId(placeScrap.getTourismContentId())

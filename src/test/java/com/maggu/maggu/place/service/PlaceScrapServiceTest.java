@@ -6,7 +6,7 @@ import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
-import com.maggu.maggu.map.client.TourSpot;
+import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
 import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
@@ -472,12 +472,12 @@ class PlaceScrapServiceTest {
         return sticker;
     }
 
-    private TourSpot tourSpot(String contentId, String title) {
+    private TourSpotItem tourSpot(String contentId, String title) {
         return tourSpot(contentId, title, null);
     }
 
-    private TourSpot tourSpot(String contentId, String title, String address) {
-        return new TourSpot(contentId, ContentType.TOURIST_ATTRACTION, title, address, 129.0, 35.0);
+    private TourSpotItem tourSpot(String contentId, String title, String address) {
+        return new TourSpotItem(contentId, ContentType.TOURIST_ATTRACTION, title, address, 129.0, 35.0);
     }
 
     private Sticker giphySticker(Long id) {

@@ -7,7 +7,7 @@ import com.maggu.maggu.map.cache.OngoingFestivalCache;
 import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
-import com.maggu.maggu.map.client.TourSpot;
+import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.*;
 import com.maggu.maggu.map.enums.MapCategory;
 import com.maggu.maggu.post.repository.MapPostProjection;
@@ -50,10 +50,10 @@ public class MapService {
         AppLocale resolved = resolveLocale(locale);
         validateBbox(minLat, minLng, maxLat, maxLng);
 
-        List<TourSpot> tourSpots = tourSpotCache.findInBbox(
+        List<TourSpotItem> tourSpotItems = tourSpotCache.findInBbox(
                 resolved, minLng, minLat, maxLng, maxLat);
 
-        List<MapSpotFeature> features = tourSpots.stream()
+        List<MapSpotFeature> features = tourSpotItems.stream()
                 .map(spot -> toFeature(resolved, spot))
                 .toList();
 
@@ -117,7 +117,7 @@ public class MapService {
                 .toList();
     }
 
-    private MapSpotFeature toFeature(AppLocale locale, TourSpot spot) {
+    private MapSpotFeature toFeature(AppLocale locale, TourSpotItem spot) {
 
         MapGeometry geometry = MapGeometry.of(spot.mapX(), spot.mapY());
         TourSpotProperties properties = TourSpotProperties.from(
@@ -156,8 +156,8 @@ public class MapService {
         return locale == null ? AppLocale.KO : locale;
     }
 
-    private TourSpot toSpot(MapSpotDetail mapSpotDetail) {
-        return TourSpot.builder()
+    private TourSpotItem toSpot(MapSpotDetail mapSpotDetail) {
+        return TourSpotItem.builder()
                 .contentId(mapSpotDetail.contentId())
                 .contentType(mapSpotDetail.contentType())
                 .title(mapSpotDetail.title())
