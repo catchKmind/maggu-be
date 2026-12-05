@@ -43,7 +43,7 @@ public class TourApiClient {
     private static final String RESPONSE_TYPE = "json";
     private static final String ARRANGE_BY_DISTANCE = "E";
     private static final String SUCCESS_RESULT_CODE = "0000";
-    private static final String AREA_BATCH_NUM_OF_ROWS = "4000";
+    private static final String AREA_BATCH_NUM_OF_ROWS = "15000";
     private static final String DETAIL_IMAGE_NUM_OF_ROWS = "3";
     private static final String FESTIVAL_NUM_OF_ROWS = "1000";
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd");
@@ -79,10 +79,6 @@ public class TourApiClient {
         String rawBody = requestSearchFestival(area, resolveLocale(locale), today);
 
         return parseFestivalSpots(rawBody);
-    }
-
-    public MapSpotDetail findSpotDetail(String contentId) {
-        return findSpotDetail(contentId, AppLocale.KO);
     }
 
     public MapSpotDetail findSpotDetail(String contentId, AppLocale locale) {
@@ -145,14 +141,11 @@ public class TourApiClient {
         }
     }
 
-    public List<TourSpotItem> findAllByArea(TourServiceArea area) {
-        return findAllByArea(area, AppLocale.KO);
-    }
+    public AreaSpotResult findAllByArea(TourServiceArea area, AppLocale locale) {
+        AppLocale resolved = resolveLocale(locale);
+        String rawBody = requestAreaBasedListRawBody(area, resolved);
 
-    public List<TourSpotItem> findAllByArea(TourServiceArea area, AppLocale locale) {
-        String rawBody = requestAreaBasedListRawBody(area, resolveLocale(locale));
-
-        return parseAreaSpots(rawBody);
+        return parseAreaSpots(rawBody, area, resolved);
     }
 
     public Optional<ContentType> findContentType(String contentId) {
@@ -174,6 +167,8 @@ public class TourApiClient {
         return parseSpots(rawBody);
     }
 
+
+    // ---------- private method ----------
     private <T> TourApiRawResponse<T> validateRawResponse(Class<T> itemType, String rawBody) {
         TourApiRawResponse<T> response = readRawResponse(itemType, rawBody);
 
@@ -384,13 +379,26 @@ public class TourApiClient {
         return spots.isEmpty() ? Optional.empty() : Optional.of(spots.get(0).contentType());
     }
 
-    private List<TourSpotItem> parseAreaSpots(String rawBody) {
-        TourApiRawResponse<AreaBasedItem> response = validateRawResponse(AreaBasedItem.class, rawBody);
+    private AreaSpotResult parseAreaSpots(String rawBody, TourServiceArea area, AppLocale locale) {
+        TourApiRawResponse.Body<AreaBasedItem> body = validateRawResponse(AreaBasedItem.class, rawBody).response().body();
 
-        return response.response().body().items().stream()
+        List<AreaBasedItem> rawItems = body.items();
+
+        List<TourSpotItem> spots = rawItems.stream()
                 .map(this::toAreaSpotOrNull)
                 .filter(Objects::nonNull)
                 .toList();
+
+        boolean complete = body.totalCount() != null && rawItems.size() >= body.totalCount();
+
+        if (!complete) {
+            log.error("[MAP] {} 지역 관광지 목록 잘림. AREA_BATCH_NUM_OF_ROWS({}) 상향 필요 : totalCount={}, 받은 항목={}, locale={}",
+                    area.getKoName(), AREA_BATCH_NUM_OF_ROWS, body.totalCount(), rawItems.size(), locale);
+        }
+        return AreaSpotResult.builder()
+                .items(spots)
+                .complete(complete)
+                .build();
     }
 
     private List<TourSpotItem> parseSpots(String rawBody) {
