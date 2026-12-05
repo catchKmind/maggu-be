@@ -18,7 +18,9 @@ record TourApiRawResponse<T>(Response<T> response) {
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Body<T>(
             @JsonDeserialize(using = TourApiItemsDeserializer.class)
-            List<T> items
+            List<T> items,
+
+            Integer totalCount
     ) {
     }
 }
