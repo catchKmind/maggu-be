@@ -13,6 +13,7 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Limit;
 
 import java.time.Instant;
 import java.util.List;
@@ -181,6 +182,214 @@ class TourSpotRepositoryTest {
 
             assertThat(tourSpotRepository.existsByLocale(AppLocale.KO)).isTrue();
             assertThat(tourSpotRepository.existsByLocale(AppLocale.EN)).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("findInBbox")
+    class FindInBbox {
+
+        // 서울 시청 주변 bbox: 경도 126.9~127.0, 위도 37.5~37.6
+        private static final double MIN_LNG = 126.9;
+        private static final double MIN_LAT = 37.5;
+        private static final double MAX_LNG = 127.0;
+        private static final double MAX_LAT = 37.6;
+
+        @Test
+        @DisplayName("bbox 안의 스팟만 반환하고 밖의 스팟은 제외한다")
+        void returnsOnlySpotsInsideBbox() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(
+                    itemAt("inside", 126.95, 37.55),
+                    itemAt("east-outside", 127.05, 37.55),   // 경도만 벗어남
+                    itemAt("north-outside", 126.95, 37.65)   // 위도만 벗어남
+            ), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findInBbox("KO", MIN_LNG, MIN_LAT, MAX_LNG, MAX_LAT);
+
+            assertThat(result).extracting(TourSpot::getContentId).containsExactly("inside");
+        }
+
+        @Test
+        @DisplayName("bbox 경계 위에 정확히 놓인 스팟도 포함한다(이전 캐시 구현의 <= 비교와 동일)")
+        void includesSpotsOnBoundary() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(
+                    itemAt("min-corner", MIN_LNG, MIN_LAT),
+                    itemAt("max-corner", MAX_LNG, MAX_LAT)
+            ), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findInBbox("KO", MIN_LNG, MIN_LAT, MAX_LNG, MAX_LAT);
+
+            assertThat(result).extracting(TourSpot::getContentId)
+                    .containsExactlyInAnyOrder("min-corner", "max-corner");
+        }
+
+        @Test
+        @DisplayName("요청한 locale의 행만 반환한다")
+        void returnsOnlyRequestedLocale() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(itemAt("ko-spot", 126.95, 37.55)), FIRST_SYNC);
+            tourSpotRepository.upsertAll(AppLocale.EN, List.of(itemAt("en-spot", 126.95, 37.55)), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findInBbox("EN", MIN_LNG, MIN_LAT, MAX_LNG, MAX_LAT);
+
+            assertThat(result).extracting(TourSpot::getLocale, TourSpot::getContentId)
+                    .containsExactly(tuple(AppLocale.EN, "en-spot"));
+        }
+
+        @Test
+        @DisplayName("경도/위도를 뒤바꿔 저장하지 않는다 — x=경도, y=위도 기준으로 매칭된다")
+        void matchesByLngAsXAndLatAsY() {
+            // 경도/위도가 뒤바뀌어 저장되면 (37.55, 126.95)가 되어 bbox에 걸리지 않는다
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(itemAt("126508", 126.95, 37.55)), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findInBbox("KO", MIN_LNG, MIN_LAT, MAX_LNG, MAX_LAT);
+
+            assertThat(result).singleElement().satisfies(spot -> {
+                assertThat(spot.getLocation().getX()).isEqualTo(126.95);
+                assertThat(spot.getLocation().getY()).isEqualTo(37.55);
+            });
+        }
+
+        @Test
+        @DisplayName("bbox 안에 스팟이 없으면 빈 리스트를 반환한다")
+        void returnsEmptyWhenNoSpotInBbox() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(itemAt("far", 129.0, 35.1)), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findInBbox("KO", MIN_LNG, MIN_LAT, MAX_LNG, MAX_LAT);
+
+            assertThat(result).isEmpty();
+        }
+
+        private TourSpotItem itemAt(String contentId, double mapX, double mapY) {
+            return item(contentId, ContentType.TOURIST_ATTRACTION, "장소 " + contentId, "주소", mapX, mapY);
+        }
+    }
+
+    @Nested
+    @DisplayName("findByLocaleAndTitleContainingIgnoreCase")
+    class FindByTitleKeyword {
+
+        @Test
+        @DisplayName("제목의 앞/중간/끝 어디에 키워드가 있어도 매칭하고, 없는 제목은 제외한다")
+        void matchesKeywordAnywhereInTitle() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(
+                    titled("1", "경복궁"),
+                    titled("2", "국립고궁박물관(경복궁 내)"),
+                    titled("3", "덕수궁"),
+                    titled("4", "남산타워")
+            ), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(
+                    AppLocale.KO, "궁", Limit.of(10));
+
+            assertThat(result).extracting(TourSpot::getContentId)
+                    .containsExactlyInAnyOrder("1", "2", "3");
+        }
+
+        @Test
+        @DisplayName("대소문자를 구분하지 않는다")
+        void ignoresCase() {
+            tourSpotRepository.upsertAll(AppLocale.EN, List.of(titled("264337", "Gyeongbokgung Palace")), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(
+                    AppLocale.EN, "gyeongBOK", Limit.of(10));
+
+            assertThat(result).extracting(TourSpot::getContentId).containsExactly("264337");
+        }
+
+        @Test
+        @DisplayName("요청한 locale의 행만 반환한다")
+        void returnsOnlyRequestedLocale() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(titled("ko-1", "Seoul Tower")), FIRST_SYNC);
+            tourSpotRepository.upsertAll(AppLocale.EN, List.of(titled("en-1", "Seoul Tower")), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(
+                    AppLocale.EN, "Seoul", Limit.of(10));
+
+            assertThat(result).extracting(TourSpot::getLocale, TourSpot::getContentId)
+                    .containsExactly(tuple(AppLocale.EN, "en-1"));
+        }
+
+        @Test
+        @DisplayName("Limit 개수까지만 반환한다")
+        void respectsLimit() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(
+                    titled("1", "해운대 1"), titled("2", "해운대 2"), titled("3", "해운대 3")
+            ), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(
+                    AppLocale.KO, "해운대", Limit.of(2));
+
+            assertThat(result).hasSize(2);
+        }
+
+        @Test
+        @DisplayName("키워드의 %와 _는 와일드카드가 아니라 문자 그대로 매칭한다")
+        void escapesLikeWildcards() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(
+                    titled("1", "100% 한우"),
+                    titled("2", "경복궁")
+            ), FIRST_SYNC);
+            em.clear();
+
+            assertThat(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, "%", Limit.of(10)))
+                    .extracting(TourSpot::getContentId).containsExactly("1");
+            assertThat(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, "_", Limit.of(10)))
+                    .isEmpty();
+        }
+
+        @Test
+        @DisplayName("매칭되는 제목이 없으면 빈 리스트를 반환한다")
+        void returnsEmptyWhenNoMatch() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(titled("1", "경복궁")), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(
+                    AppLocale.KO, "해운대", Limit.of(10));
+
+            assertThat(result).isEmpty();
+        }
+
+        private TourSpotItem titled(String contentId, String title) {
+            return item(contentId, ContentType.TOURIST_ATTRACTION, title, "주소", 126.9770, 37.5796);
+        }
+    }
+
+    @Nested
+    @DisplayName("findByLocaleAndContentIdIn")
+    class FindByContentIdIn {
+
+        @Test
+        @DisplayName("요청한 contentId들 중 그 locale에 있는 행만 반환하고, 없는 ID는 빠진다")
+        void returnsExistingSpotsForRequestedIds() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(itemOf("1"), itemOf("2"), itemOf("3")), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndContentIdIn(
+                    AppLocale.KO, List.of("1", "3", "999"));
+
+            assertThat(result).extracting(TourSpot::getContentId).containsExactlyInAnyOrder("1", "3");
+        }
+
+        @Test
+        @DisplayName("같은 contentId라도 다른 locale의 행은 반환하지 않는다")
+        void returnsOnlyRequestedLocale() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(itemOf("100")), FIRST_SYNC);
+            tourSpotRepository.upsertAll(AppLocale.EN, List.of(itemOf("100")), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndContentIdIn(AppLocale.EN, List.of("100"));
+
+            assertThat(result).extracting(TourSpot::getLocale, TourSpot::getContentId)
+                    .containsExactly(tuple(AppLocale.EN, "100"));
         }
     }
 
