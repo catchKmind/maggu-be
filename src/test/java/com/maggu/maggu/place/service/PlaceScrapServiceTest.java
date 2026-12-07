@@ -4,9 +4,9 @@ import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.entity.enums.Provider;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
-import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
-import com.maggu.maggu.map.client.TourSpotItem;
+import com.maggu.maggu.map.entity.TourSpot;
+import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
 import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
@@ -26,6 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -40,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -56,7 +58,7 @@ class PlaceScrapServiceTest {
     private StickerRepository stickerRepository;
 
     @Mock
-    private TourSpotCache tourSpotCache;
+    private TourSpotRepository tourSpotRepository;
 
     @InjectMocks
     private PlaceScrapService placeScrapService;
@@ -89,8 +91,8 @@ class PlaceScrapServiceTest {
         }
 
         @Test
-        @DisplayName("확인용으로 더 가져온 1건은 캐시 조회를 하지 않는다")
-        void doesNotLookUpCacheForExtraFetchedItem() {
+        @DisplayName("확인용으로 더 가져온 1건은 장소 조회 대상에 넣지 않는다")
+        void doesNotLookUpSpotForExtraFetchedItem() {
             AppUser user = appUserWithId(1L, "나그네");
             PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
             Sticker sticker = sticker(2L, user);
@@ -102,7 +104,7 @@ class PlaceScrapServiceTest {
 
             placeScrapService.getPlaceScraps(user, 3L, AppLocale.KO, null, SIZE);
 
-            verify(tourSpotCache, never()).findByContentId(AppLocale.KO, "11111");
+            verify(tourSpotRepository).findByLocaleAndContentIdIn(AppLocale.KO, List.of("33333", "22222"));
         }
 
         @Test
@@ -159,8 +161,8 @@ class PlaceScrapServiceTest {
             PlaceScrap scrap = placeScrap(101L, user, "13579", sticker(2L, user), folder, Instant.parse("2026-10-01T00:00:00Z"));
             given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
             given(placeScrapRepository.findPageByPlaceFolderId(3L, null, null, SIZE + 1)).willReturn(List.of(scrap));
-            given(tourSpotCache.findByContentId(AppLocale.KO, "13579"))
-                    .willReturn(Optional.of(tourSpot("13579", "해운대해수욕장", "부산광역시 해운대구 우동")));
+            given(tourSpotRepository.findByLocaleAndContentIdIn(AppLocale.KO, List.of("13579")))
+                    .willReturn(List.of(tourSpot("13579", "해운대해수욕장", "부산광역시 해운대구 우동")));
 
             PlaceFolderScrapsResponse result = placeScrapService.getPlaceScraps(user, 3L, AppLocale.KO, null, SIZE);
 
@@ -174,15 +176,15 @@ class PlaceScrapServiceTest {
         }
 
         @Test
-        @DisplayName("요청한 언어의 캐시로 장소를 조회한다")
-        void looksUpCacheWithRequestedLocale() {
+        @DisplayName("요청한 언어의 행으로 장소를 조회한다")
+        void looksUpSpotsWithRequestedLocale() {
             AppUser user = appUserWithId(1L, "나그네");
             PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
             PlaceScrap scrap = placeScrap(101L, user, "264337", sticker(2L, user), folder, Instant.parse("2026-10-01T00:00:00Z"));
             given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
             given(placeScrapRepository.findPageByPlaceFolderId(3L, null, null, SIZE + 1)).willReturn(List.of(scrap));
-            given(tourSpotCache.findByContentId(AppLocale.EN, "264337"))
-                    .willReturn(Optional.of(tourSpot("264337", "Gyeongbokgung Palace")));
+            given(tourSpotRepository.findByLocaleAndContentIdIn(AppLocale.EN, List.of("264337")))
+                    .willReturn(List.of(tourSpot("264337", "Gyeongbokgung Palace")));
 
             PlaceFolderScrapsResponse result = placeScrapService.getPlaceScraps(user, 3L, AppLocale.EN, null, SIZE);
 
@@ -191,14 +193,14 @@ class PlaceScrapServiceTest {
         }
 
         @Test
-        @DisplayName("캐시에 없는 장소는 페이지에서 빠지지 않고 장소명/주소만 null로 반환한다")
-        void keepsScrapWithNullPlaceFieldsWhenCacheMisses() {
+        @DisplayName("DB에 없는 장소는 페이지에서 빠지지 않고 장소명/주소만 null로 반환한다")
+        void keepsScrapWithNullPlaceFieldsWhenSpotMissing() {
             AppUser user = appUserWithId(1L, "나그네");
             PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
             PlaceScrap scrap = placeScrap(101L, user, "13579", sticker(2L, user), folder, Instant.parse("2026-10-01T00:00:00Z"));
             given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
             given(placeScrapRepository.findPageByPlaceFolderId(3L, null, null, SIZE + 1)).willReturn(List.of(scrap));
-            given(tourSpotCache.findByContentId(AppLocale.KO, "13579")).willReturn(Optional.empty());
+            given(tourSpotRepository.findByLocaleAndContentIdIn(AppLocale.KO, List.of("13579"))).willReturn(List.of());
 
             PlaceFolderScrapsResponse result = placeScrapService.getPlaceScraps(user, 3L, AppLocale.KO, null, SIZE);
 
@@ -208,7 +210,7 @@ class PlaceScrapServiceTest {
         }
 
         @Test
-        @DisplayName("저장된 장소가 없으면 빈 페이지와 개수 0을 반환하고 캐시는 조회하지 않는다")
+        @DisplayName("저장된 장소가 없으면 빈 페이지와 개수 0을 반환하고 장소 조회는 하지 않는다")
         void returnsEmptyPageWhenFolderHasNoScraps() {
             AppUser user = appUserWithId(1L, "나그네");
             PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
@@ -221,7 +223,44 @@ class PlaceScrapServiceTest {
             assertThat(result.totalScrapCount()).isZero();
             assertThat(result.placeScraps().getContent()).isEmpty();
             assertThat(result.placeScraps().isHasNext()).isFalse();
-            verifyNoInteractions(tourSpotCache);
+            verifyNoInteractions(tourSpotRepository);
+        }
+
+        @Test
+        @DisplayName("스크랩이 여러 건이어도 장소는 IN 조회 1번으로 가져와 각 스크랩에 매칭한다")
+        void looksUpAllSpotsInSingleQuery() {
+            AppUser user = appUserWithId(1L, "나그네");
+            PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
+            Sticker sticker = sticker(2L, user);
+            PlaceScrap first = placeScrap(103L, user, "33333", sticker, folder, Instant.parse("2026-10-03T00:00:00Z"));
+            PlaceScrap second = placeScrap(102L, user, "22222", sticker, folder, Instant.parse("2026-10-02T00:00:00Z"));
+            PlaceScrap third = placeScrap(101L, user, "11111", sticker, folder, Instant.parse("2026-10-01T00:00:00Z"));
+            given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
+            given(placeScrapRepository.findPageByPlaceFolderId(3L, null, null, 4)).willReturn(List.of(first, second, third));
+            // DB 결과 순서는 스크랩 순서와 다를 수 있고, 일부(22222)는 DB에 없다
+            given(tourSpotRepository.findByLocaleAndContentIdIn(AppLocale.KO, List.of("33333", "22222", "11111")))
+                    .willReturn(List.of(tourSpot("11111", "장소 1"), tourSpot("33333", "장소 3")));
+
+            PlaceFolderScrapsResponse result = placeScrapService.getPlaceScraps(user, 3L, AppLocale.KO, null, 3);
+
+            assertThat(result.placeScraps().getContent())
+                    .extracting(PlaceScrapResponse::placeScrapId, PlaceScrapResponse::placeName)
+                    .containsExactly(tuple(103L, "장소 3"), tuple(102L, null), tuple(101L, "장소 1"));
+            verify(tourSpotRepository, times(1)).findByLocaleAndContentIdIn(any(), any());
+        }
+
+        @Test
+        @DisplayName("locale이 null이면 KO 행으로 조회한다")
+        void fallsBackToKoWhenLocaleIsNull() {
+            AppUser user = appUserWithId(1L, "나그네");
+            PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
+            PlaceScrap scrap = placeScrap(101L, user, "13579", sticker(2L, user), folder, Instant.parse("2026-10-01T00:00:00Z"));
+            given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
+            given(placeScrapRepository.findPageByPlaceFolderId(3L, null, null, SIZE + 1)).willReturn(List.of(scrap));
+
+            placeScrapService.getPlaceScraps(user, 3L, null, null, SIZE);
+
+            verify(tourSpotRepository).findByLocaleAndContentIdIn(AppLocale.KO, List.of("13579"));
         }
 
         @Test
@@ -233,11 +272,11 @@ class PlaceScrapServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
 
-            verifyNoInteractions(placeFolderRepository, placeScrapRepository, tourSpotCache);
+            verifyNoInteractions(placeFolderRepository, placeScrapRepository, tourSpotRepository);
         }
 
         @Test
-        @DisplayName("존재하지 않는 폴더면 예외를 던지고 스크랩/캐시를 조회하지 않는다")
+        @DisplayName("존재하지 않는 폴더면 예외를 던지고 스크랩/장소를 조회하지 않는다")
         void throwsWhenPlaceFolderNotFound() {
             AppUser user = appUserWithId(1L, "나그네");
             given(placeFolderRepository.findById(3L)).willReturn(Optional.empty());
@@ -246,11 +285,11 @@ class PlaceScrapServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PLACE_FOLDER_NOT_FOUND));
 
-            verifyNoInteractions(placeScrapRepository, tourSpotCache);
+            verifyNoInteractions(placeScrapRepository, tourSpotRepository);
         }
 
         @Test
-        @DisplayName("다른 유저 소유 폴더면 예외를 던지고 스크랩/캐시를 조회하지 않는다")
+        @DisplayName("다른 유저 소유 폴더면 예외를 던지고 스크랩/장소를 조회하지 않는다")
         void throwsWhenPlaceFolderNotOwned() {
             AppUser user = appUserWithId(1L, "나그네");
             AppUser otherUser = appUserWithId(2L, "다른유저");
@@ -261,7 +300,7 @@ class PlaceScrapServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PLACE_FOLDER_ACCESS_DENIED));
 
-            verifyNoInteractions(placeScrapRepository, tourSpotCache);
+            verifyNoInteractions(placeScrapRepository, tourSpotRepository);
         }
     }
 
@@ -472,12 +511,18 @@ class PlaceScrapServiceTest {
         return sticker;
     }
 
-    private TourSpotItem tourSpot(String contentId, String title) {
+    private TourSpot tourSpot(String contentId, String title) {
         return tourSpot(contentId, title, null);
     }
 
-    private TourSpotItem tourSpot(String contentId, String title, String address) {
-        return new TourSpotItem(contentId, ContentType.TOURIST_ATTRACTION, title, address, 129.0, 35.0);
+    // TourSpot은 JdbcTemplate upsert로만 생성되어 생성자/빌더가 없으므로 리플렉션으로 만든다
+    private TourSpot tourSpot(String contentId, String title, String address) {
+        TourSpot spot = BeanUtils.instantiateClass(TourSpot.class);
+        ReflectionTestUtils.setField(spot, "contentId", contentId);
+        ReflectionTestUtils.setField(spot, "contentType", ContentType.TOURIST_ATTRACTION);
+        ReflectionTestUtils.setField(spot, "title", title);
+        ReflectionTestUtils.setField(spot, "address", address);
+        return spot;
     }
 
     private Sticker giphySticker(Long id) {
