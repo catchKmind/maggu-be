@@ -1,6 +1,7 @@
 package com.maggu.maggu.community.entity;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 
@@ -10,7 +11,12 @@ public enum PostCategory {
     RECOMMEND,  // 추천
     QUESTION;   // 질문
 
-    @JsonCreator
+    @JsonValue
+    public String toJson() {
+        return name();
+    }
+
+    @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static PostCategory from(String value) {
         PostCategory category = parse(value);
         if (category == null) {
@@ -24,7 +30,10 @@ public enum PostCategory {
             return null;
         }
         String normalized = value.trim().toUpperCase().replace('-', '_').replace(' ', '_');
-        if (normalized.equals("QNA") || normalized.equals("QUESTION") || normalized.equals("질문")) {
+        if (normalized.equals("QNA")
+                || normalized.equals("QUESTION")
+                || normalized.equals("질문")
+                || normalized.equals("질문하기")) {
             return QUESTION;
         }
         if (normalized.equals("RECOMMEND") || normalized.equals("추천")) {

@@ -73,7 +73,7 @@ public class CommentController {
     }
 
     @PostMapping("/reactions")
-    @Operation(summary = "스티커 반응", description = "같은 스티커 재클릭 시 취소, 다른 스티커면 교체")
+    @Operation(summary = "스티커 반응", description = "한 게시글에 스티커를 여러 개 달 수 있다. 같은 스티커를 다시 누르면 그 스티커만 취소된다.")
     public StickerReactionResponse react(
             @CurrentUser AppUser user,
             @Parameter(description = "게시글 ID", example = "1") @PathVariable Long postId,

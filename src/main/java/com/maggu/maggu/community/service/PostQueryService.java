@@ -4,7 +4,6 @@ import com.maggu.maggu.community.dto.response.*;
 import com.maggu.maggu.post.entity.Post;
 import com.maggu.maggu.community.entity.PostCategory;
 import com.maggu.maggu.community.entity.PostImage;
-import com.maggu.maggu.community.entity.PostStickerReaction;
 import com.maggu.maggu.community.repository.CommentRepository;
 import com.maggu.maggu.community.repository.PostImageRepository;
 import com.maggu.maggu.community.repository.PostStickerReactionRepository;
@@ -26,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -77,12 +75,13 @@ public class PostQueryService {
 
         boolean scrappedByMe = scrapRepository.existsByUserAndPost(viewer, post);
 
-        Optional<PostStickerReaction> myReaction = reactionRepository.findByPostAndUser(post, viewer);
-        Long myStickerId = myReaction.map(r -> r.getSticker().getId()).orElse(null);
+        Set<Long> myStickerIds = reactionRepository.findByPostAndUser(post, viewer).stream()
+                .map(reaction -> reaction.getSticker().getId())
+                .collect(Collectors.toSet());
         List<StickerReactionItem> stickerReactions = toReactionItemsFromStickerCounts(
-                reactionRepository.countByPostGroupBySticker(post), myStickerId);
+                reactionRepository.countByPostGroupBySticker(post), myStickerIds);
 
-        return toDetailResponse(post, imageUrls, scrappedByMe, stickerReactions, myReaction.orElse(null));
+        return toDetailResponse(post, imageUrls, scrappedByMe, stickerReactions, myStickerIds);
     }
 
     public PostShareResponse getShareLink(Long postId) {
@@ -123,18 +122,19 @@ public class PostQueryService {
                 reactionRepository.countByPostInGroupBySticker(content).stream()
                         .collect(Collectors.groupingBy(PostStickerReactionRepository.PostStickerCount::getPostId));
 
-        Map<Long, Long> myStickerIdByPostId = reactionRepository.findByUserAndPostIn(viewer, content).stream()
-                .collect(Collectors.toMap(
+        Map<Long, Set<Long>> myStickerIdsByPostId = reactionRepository.findByUserAndPostIn(viewer, content).stream()
+                .collect(Collectors.groupingBy(
                         reaction -> reaction.getPost().getId(),
-                        reaction -> reaction.getSticker().getId()
+                        Collectors.mapping(reaction -> reaction.getSticker().getId(), Collectors.toSet())
                 ));
 
         return posts.map(post -> {
+            Set<Long> myStickerIds = myStickerIdsByPostId.getOrDefault(post.getId(), Set.of());
             List<StickerReactionItem> stickerReactions = toReactionItemsFromPostCounts(
                     reactionsByPostId.getOrDefault(post.getId(), List.of()),
-                    myStickerIdByPostId.get(post.getId()));
+                    myStickerIds);
             long reactionCount = stickerReactions.stream().mapToLong(StickerReactionItem::count).sum();
-            boolean reactedByMe = myStickerIdByPostId.containsKey(post.getId());
+            boolean reactedByMe = !myStickerIds.isEmpty();
             return toSummaryResponse(
                     post,
                     imagesByPostId.getOrDefault(post.getId(), List.of()),
@@ -148,10 +148,10 @@ public class PostQueryService {
     }
 
     public List<StickerReactionItem> getStickerReactions(Post post, AppUser viewer) {
-        Long myStickerId = reactionRepository.findByPostAndUser(post, viewer)
-                .map(r -> r.getSticker().getId())
-                .orElse(null);
-        return toReactionItemsFromStickerCounts(reactionRepository.countByPostGroupBySticker(post), myStickerId);
+        Set<Long> myStickerIds = reactionRepository.findByPostAndUser(post, viewer).stream()
+                .map(reaction -> reaction.getSticker().getId())
+                .collect(Collectors.toSet());
+        return toReactionItemsFromStickerCounts(reactionRepository.countByPostGroupBySticker(post), myStickerIds);
     }
 
     private PostSummaryResponse toSummaryResponse(Post post, List<String> imageUrls, long commentCount,
@@ -177,7 +177,7 @@ public class PostQueryService {
 
     private PostDetailResponse toDetailResponse(Post post, List<String> imageUrls, boolean scrappedByMe,
                                                 List<StickerReactionItem> stickerReactions,
-                                                PostStickerReaction myReaction) {
+                                                Set<Long> myStickerIds) {
         Double latitude = post.getLocation() != null ? post.getLocation().getY() : null;
         Double longitude = post.getLocation() != null ? post.getLocation().getX() : null;
 
@@ -201,33 +201,32 @@ public class PostQueryService {
                 .scrappedByMe(scrappedByMe)
                 .stickerReactionCounts(reactionCounts)
                 .stickerReactions(stickerReactions)
-                .myReactionSticker(myReaction == null ? null : myReaction.getSticker().getName())
-                .myReactionStickerId(myReaction == null ? null : myReaction.getSticker().getId())
+                .myReactionStickerIds(List.copyOf(myStickerIds))
                 .createdAt(post.getCreatedAt())
                 .updatedAt(post.getUpdatedAt())
                 .build();
     }
 
     private List<StickerReactionItem> toReactionItemsFromStickerCounts(
-            List<PostStickerReactionRepository.StickerCount> counts, Long myStickerId) {
+            List<PostStickerReactionRepository.StickerCount> counts, Set<Long> myStickerIds) {
         return counts.stream()
-                .map(count -> toReactionItem(count.getSticker(), count.getCount(), myStickerId))
+                .map(count -> toReactionItem(count.getSticker(), count.getCount(), myStickerIds))
                 .toList();
     }
 
     private List<StickerReactionItem> toReactionItemsFromPostCounts(
-            List<PostStickerReactionRepository.PostStickerCount> counts, Long myStickerId) {
+            List<PostStickerReactionRepository.PostStickerCount> counts, Set<Long> myStickerIds) {
         return counts.stream()
-                .map(count -> toReactionItem(count.getSticker(), count.getCount(), myStickerId))
+                .map(count -> toReactionItem(count.getSticker(), count.getCount(), myStickerIds))
                 .toList();
     }
 
-    private StickerReactionItem toReactionItem(Sticker sticker, long count, Long myStickerId) {
+    private StickerReactionItem toReactionItem(Sticker sticker, long count, Set<Long> myStickerIds) {
         return StickerReactionItem.builder()
                 .stickerId(sticker.getId())
                 .imageUrl(cloudFrontUrlResolver.toPublicUrl(sticker.getImageUrl()))
                 .count(count)
-                .reactedByMe(myStickerId != null && myStickerId.equals(sticker.getId()))
+                .reactedByMe(myStickerIds.contains(sticker.getId()))
                 .build();
     }
 

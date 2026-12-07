@@ -17,6 +17,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -77,6 +78,16 @@ public class PostController {
             @Parameter(description = "게시글 ID", example = "1") @PathVariable Long postId
     ) {
         return queryService.getDetail(postId, user);
+    }
+
+    @PatchMapping("/{postId}")
+    @Operation(summary = "게시글 수정", description = "작성자 본인만 수정 가능. 작성 API와 같은 body. 사진 목록은 전체 교체이므로 남길 사진 objectKey도 다시 보낸다.")
+    public PostUpdateResponse updatePost(
+            @CurrentUser AppUser user,
+            @Parameter(description = "게시글 ID", example = "1") @PathVariable Long postId,
+            @Valid @RequestBody PostCreateRequest request
+    ) {
+        return commandService.updatePost(user, postId, request);
     }
 
     @DeleteMapping("/{postId}")

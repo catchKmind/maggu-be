@@ -3,6 +3,7 @@ package com.maggu.maggu.community.service;
 import com.maggu.maggu.community.dto.request.PostCreateRequest;
 import com.maggu.maggu.community.dto.response.PostCreateResponse;
 import com.maggu.maggu.community.dto.response.PostDeleteResponse;
+import com.maggu.maggu.community.dto.response.PostUpdateResponse;
 import com.maggu.maggu.global.storage.PresignedUrlService;
 import com.maggu.maggu.global.storage.UploadDomain;
 import com.maggu.maggu.post.entity.Post;
@@ -38,17 +39,7 @@ public class PostCommandService {
     private final PresignedUrlService presignedUrlService;
 
     public PostCreateResponse createPost(AppUser writer, PostCreateRequest request) {
-        List<String> imageUrls = normalizeImageUrls(request.imageUrls());
-
-        if (imageUrls.size() > PostImage.MAX_IMAGE_COUNT) {
-            throw new BusinessException(ErrorCode.POST_IMAGE_LIMIT_EXCEEDED);
-        }
-        if (!imageUrls.isEmpty() && !hasValidCoordinates(request.latitude(), request.longitude())) {
-            throw new BusinessException(ErrorCode.POST_LOCATION_REQUIRED);
-        }
-        for (String imageUrl : imageUrls) {
-            presignedUrlService.validateObjectKey(writer, UploadDomain.POST, imageUrl);
-        }
+        List<String> imageUrls = prepareImageUrls(writer, request);
 
         Point location = toPoint(request.latitude(), request.longitude());
 
@@ -78,6 +69,37 @@ public class PostCommandService {
                 .build();
     }
 
+    public PostUpdateResponse updatePost(AppUser requester, Long postId, PostCreateRequest request) {
+        Post post = postQueryService.getActivePost(postId);
+        if (!post.isWrittenBy(requester)) {
+            throw new BusinessException(ErrorCode.POST_ACCESS_DENIED);
+        }
+
+        List<String> imageUrls = prepareImageUrls(requester, request);
+        post.update(
+                toTitle(request.content()),
+                request.content(),
+                toPoint(request.latitude(), request.longitude()),
+                blankToNull(request.tourismContentId()),
+                blankToNull(request.placeName()),
+                request.category()
+        );
+
+        postImageRepository.deleteByPost(post);
+        for (int i = 0; i < imageUrls.size(); i++) {
+            postImageRepository.save(PostImage.builder()
+                    .post(post)
+                    .imageUrl(imageUrls.get(i))
+                    .sortOrder(i)
+                    .build());
+        }
+
+        return PostUpdateResponse.builder()
+                .postId(postId)
+                .updated(true)
+                .build();
+    }
+
     public PostDeleteResponse deletePost(AppUser requester, Long postId) {
         Post post = postQueryService.getActivePost(postId);
         if (!post.isWrittenBy(requester)) {
@@ -89,6 +111,20 @@ public class PostCommandService {
                 .postId(postId)
                 .deleted(true)
                 .build();
+    }
+
+    private List<String> prepareImageUrls(AppUser writer, PostCreateRequest request) {
+        List<String> imageUrls = normalizeImageUrls(request.imageUrls());
+        if (imageUrls.size() > PostImage.MAX_IMAGE_COUNT) {
+            throw new BusinessException(ErrorCode.POST_IMAGE_LIMIT_EXCEEDED);
+        }
+        if (!imageUrls.isEmpty() && !hasValidCoordinates(request.latitude(), request.longitude())) {
+            throw new BusinessException(ErrorCode.POST_LOCATION_REQUIRED);
+        }
+        for (String imageUrl : imageUrls) {
+            presignedUrlService.validateObjectKey(writer, UploadDomain.POST, imageUrl);
+        }
+        return imageUrls;
     }
 
     private Point toPoint(Double latitude, Double longitude) {
