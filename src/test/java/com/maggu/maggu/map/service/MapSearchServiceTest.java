@@ -7,11 +7,11 @@ import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.response.CursorPageResponse;
-import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
-import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.AutocompleteCandidateResponse;
 import com.maggu.maggu.map.dto.MapSpotDetail;
+import com.maggu.maggu.map.entity.TourSpot;
+import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.post.dto.enums.FeedSort;
 import com.maggu.maggu.post.dto.response.PostFeedItemResponse;
 import com.maggu.maggu.post.entity.Post;
@@ -24,6 +24,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanUtils;
+import org.springframework.data.domain.Limit;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
@@ -45,7 +47,7 @@ class MapSearchServiceTest {
     private static final String KEYWORD = "해운대";
 
     @Mock
-    private TourSpotCache tourSpotCache;
+    private TourSpotRepository tourSpotRepository;
 
     @Mock
     private PostRepository postRepository;
@@ -66,10 +68,10 @@ class MapSearchServiceTest {
         private static final int AUTOCOMPLETE_MAX_RESULTS = 6;
 
         @Test
-        @DisplayName("캐시에서 매칭된 스팟을 자동완성 후보 응답으로 변환해 반환한다")
+        @DisplayName("DB에서 매칭된 스팟을 자동완성 후보 응답으로 변환해 반환한다")
         void returnsCandidatesConvertedFromMatchedSpots() {
-            TourSpotItem spot = new TourSpotItem("126234", ContentType.TOURIST_ATTRACTION, "해운대해수욕장", null, 129.16, 35.16);
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, AUTOCOMPLETE_MAX_RESULTS)).willReturn(List.of(spot));
+            TourSpot spot = tourSpot("126234", ContentType.TOURIST_ATTRACTION, "해운대해수욕장");
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(AUTOCOMPLETE_MAX_RESULTS))).willReturn(List.of(spot));
 
             List<AutocompleteCandidateResponse> result = mapSearchService.getAutocompleteCandidates(KEYWORD);
 
@@ -81,9 +83,9 @@ class MapSearchServiceTest {
         }
 
         @Test
-        @DisplayName("캐시에 매칭되는 스팟이 없으면 빈 리스트를 반환한다")
+        @DisplayName("DB에 매칭되는 스팟이 없으면 빈 리스트를 반환한다")
         void returnsEmptyListWhenNoSpotsMatch() {
-            given(tourSpotCache.findByKeyword(AppLocale.KO, "존재하지않는키워드", AUTOCOMPLETE_MAX_RESULTS)).willReturn(List.of());
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, "존재하지않는키워드", Limit.of(AUTOCOMPLETE_MAX_RESULTS))).willReturn(List.of());
 
             List<AutocompleteCandidateResponse> result = mapSearchService.getAutocompleteCandidates("존재하지않는키워드");
 
@@ -91,13 +93,34 @@ class MapSearchServiceTest {
         }
 
         @Test
-        @DisplayName("자동완성 최대 개수(6개)로 캐시를 조회한다")
-        void queriesCacheWithAutocompleteMaxResults() {
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, AUTOCOMPLETE_MAX_RESULTS)).willReturn(List.of());
+        @DisplayName("자동완성 최대 개수(6개)로 DB를 조회한다")
+        void queriesRepositoryWithAutocompleteMaxResults() {
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(AUTOCOMPLETE_MAX_RESULTS))).willReturn(List.of());
 
             mapSearchService.getAutocompleteCandidates(KEYWORD);
 
-            verify(tourSpotCache).findByKeyword(AppLocale.KO, KEYWORD, AUTOCOMPLETE_MAX_RESULTS);
+            verify(tourSpotRepository).findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(AUTOCOMPLETE_MAX_RESULTS));
+        }
+        @Test
+        @DisplayName("lang=EN이면 EN 행에서 조회한다")
+        void queriesWithRequestLocale() {
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.EN, "Haeundae", Limit.of(AUTOCOMPLETE_MAX_RESULTS)))
+                    .willReturn(List.of());
+
+            mapSearchService.getAutocompleteCandidates("Haeundae", AppLocale.EN);
+
+            verify(tourSpotRepository).findByLocaleAndTitleContainingIgnoreCase(AppLocale.EN, "Haeundae", Limit.of(AUTOCOMPLETE_MAX_RESULTS));
+        }
+
+        @Test
+        @DisplayName("locale이 null이면 KO로 조회한다")
+        void fallsBackToKoWhenLocaleIsNull() {
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(AUTOCOMPLETE_MAX_RESULTS)))
+                    .willReturn(List.of());
+
+            mapSearchService.getAutocompleteCandidates(KEYWORD, null);
+
+            verify(tourSpotRepository).findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(AUTOCOMPLETE_MAX_RESULTS));
         }
     }
 
@@ -304,13 +327,11 @@ class MapSearchServiceTest {
         private static final int SPOTS_MAX_RESULTS = 10;
 
         @Test
-        @DisplayName("캐시에서 매칭된 스팟마다 상세를 조회해 리스트로 반환한다")
+        @DisplayName("DB에서 매칭된 스팟마다 상세를 조회해 리스트로 반환한다")
         void returnsSpotDetailsForMatchedSpots() {
-            TourSpotItem first = TourSpotItem.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
-                    .title("해운대해수욕장").mapX(129.16).mapY(35.16).build();
-            TourSpotItem second = TourSpotItem.builder().contentId("126235").contentType(ContentType.RESTAURANT)
-                    .title("해운대암소갈비집").mapX(129.17).mapY(35.17).build();
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of(first, second));
+            TourSpot first = tourSpot("126234", ContentType.TOURIST_ATTRACTION, "해운대해수욕장");
+            TourSpot second = tourSpot("126235", ContentType.RESTAURANT, "해운대암소갈비집");
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS))).willReturn(List.of(first, second));
 
             MapSpotDetail firstDetail = mapSpotDetail("126234", "해운대해수욕장");
             MapSpotDetail secondDetail = mapSpotDetail("126235", "해운대암소갈비집");
@@ -323,9 +344,9 @@ class MapSearchServiceTest {
         }
 
         @Test
-        @DisplayName("캐시에 매칭되는 스팟이 없으면 빈 리스트를 반환하고 상세 조회는 호출하지 않는다")
+        @DisplayName("DB에 매칭되는 스팟이 없으면 빈 리스트를 반환하고 상세 조회는 호출하지 않는다")
         void returnsEmptyListWhenNoSpotsMatch() {
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of());
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS))).willReturn(List.of());
 
             List<MapSpotDetail> result = mapSearchService.searchSpots(KEYWORD);
 
@@ -334,23 +355,21 @@ class MapSearchServiceTest {
         }
 
         @Test
-        @DisplayName("장소 검색 최대 개수(10개)로 캐시를 조회한다")
-        void queriesCacheWithSpotsMaxResults() {
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of());
+        @DisplayName("장소 검색 최대 개수(10개)로 DB를 조회한다")
+        void queriesRepositoryWithSpotsMaxResults() {
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS))).willReturn(List.of());
 
             mapSearchService.searchSpots(KEYWORD);
 
-            verify(tourSpotCache).findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS);
+            verify(tourSpotRepository).findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS));
         }
 
         @Test
         @DisplayName("상세 조회 중 특정 장소가 MAP_CONTENT_NOT_FOUND면 그 장소만 건너뛰고 나머지는 반환한다")
         void skipsSpotWhenNotFoundAndReturnsRest() {
-            TourSpotItem missing = TourSpotItem.builder().contentId("999").contentType(ContentType.TOURIST_ATTRACTION)
-                    .title("해운대사라진곳").mapX(129.0).mapY(35.0).build();
-            TourSpotItem found = TourSpotItem.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
-                    .title("해운대해수욕장").mapX(129.16).mapY(35.16).build();
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of(missing, found));
+            TourSpot missing = tourSpot("999", ContentType.TOURIST_ATTRACTION, "해운대사라진곳");
+            TourSpot found = tourSpot("126234", ContentType.TOURIST_ATTRACTION, "해운대해수욕장");
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS))).willReturn(List.of(missing, found));
 
             given(mapService.getMapSpotDetail("999", AppLocale.KO)).willThrow(new BusinessException(ErrorCode.MAP_CONTENT_NOT_FOUND));
             MapSpotDetail foundDetail = mapSpotDetail("126234", "해운대해수욕장");
@@ -364,9 +383,8 @@ class MapSearchServiceTest {
         @Test
         @DisplayName("상세 조회 중 MAP_CONTENT_NOT_FOUND가 아닌 BusinessException이 발생하면 그대로 전파한다")
         void propagatesOtherBusinessExceptions() {
-            TourSpotItem spot = TourSpotItem.builder().contentId("126234").contentType(ContentType.TOURIST_ATTRACTION)
-                    .title("해운대해수욕장").mapX(129.16).mapY(35.16).build();
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of(spot));
+            TourSpot spot = tourSpot("126234", ContentType.TOURIST_ATTRACTION, "해운대해수욕장");
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS))).willReturn(List.of(spot));
             given(mapService.getMapSpotDetail("126234", AppLocale.KO))
                     .willThrow(new BusinessException(ErrorCode.EXTERNAL_TOURISM_API_ERROR));
 
@@ -376,7 +394,7 @@ class MapSearchServiceTest {
         }
 
         @Test
-        @DisplayName("keyword가 null이거나 공백뿐이면 예외를 던지고 캐시/상세 조회를 호출하지 않는다")
+        @DisplayName("keyword가 null이거나 공백뿐이면 예외를 던지고 DB/상세 조회를 호출하지 않는다")
         void throwsWhenKeywordIsBlank() {
             for (String blank : new String[]{null, "", " ", "   "}) {
                 assertThatThrownBy(() -> mapSearchService.searchSpots(blank))
@@ -384,17 +402,17 @@ class MapSearchServiceTest {
                                 e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
             }
 
-            verifyNoInteractions(tourSpotCache, mapService);
+            verifyNoInteractions(tourSpotRepository, mapService);
         }
 
         @Test
-        @DisplayName("keyword 앞뒤 공백은 trim한 뒤 캐시를 조회한다")
-        void trimsKeywordBeforeQueryingCache() {
-            given(tourSpotCache.findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS)).willReturn(List.of());
+        @DisplayName("keyword 앞뒤 공백은 trim한 뒤 DB를 조회한다")
+        void trimsKeywordBeforeQueryingRepository() {
+            given(tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS))).willReturn(List.of());
 
             mapSearchService.searchSpots(" " + KEYWORD + " ");
 
-            verify(tourSpotCache).findByKeyword(AppLocale.KO, KEYWORD, SPOTS_MAX_RESULTS);
+            verify(tourSpotRepository).findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(SPOTS_MAX_RESULTS));
         }
 
         @Test
@@ -411,7 +429,7 @@ class MapSearchServiceTest {
             List<MapSpotDetail> result = mapSearchService.searchSpots("Hot Places");
 
             assertThat(result).containsExactly(first, second);
-            verifyNoInteractions(tourSpotCache);
+            verifyNoInteractions(tourSpotRepository);
         }
 
         @Test
@@ -423,7 +441,7 @@ class MapSearchServiceTest {
             mapSearchService.searchSpots("인기");
 
             verify(postRepository, times(2)).findTopTourismContentIdsByScrapCount(SPOTS_MAX_RESULTS);
-            verifyNoInteractions(tourSpotCache);
+            verifyNoInteractions(tourSpotRepository);
         }
 
         @Test
@@ -452,5 +470,15 @@ class MapSearchServiceTest {
         ReflectionTestUtils.setField(post, "scrapCount", scrapCount);
         ReflectionTestUtils.setField(post, "createdAt", createdAt);
         return post;
+    }
+
+    // TourSpot은 JdbcTemplate upsert로만 생성되어 생성자/빌더가 없으므로 리플렉션으로 만든다
+    private static TourSpot tourSpot(String contentId, ContentType contentType, String title) {
+        TourSpot spot = BeanUtils.instantiateClass(TourSpot.class);
+        ReflectionTestUtils.setField(spot, "locale", AppLocale.KO);
+        ReflectionTestUtils.setField(spot, "contentId", contentId);
+        ReflectionTestUtils.setField(spot, "contentType", contentType);
+        ReflectionTestUtils.setField(spot, "title", title);
+        return spot;
     }
 }
