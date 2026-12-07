@@ -17,6 +17,7 @@ class PostCategoryTest {
         assertThat(PostCategory.from("QUESTION")).isEqualTo(PostCategory.QUESTION);
         assertThat(PostCategory.from("QNA")).isEqualTo(PostCategory.QUESTION);
         assertThat(PostCategory.from("질문")).isEqualTo(PostCategory.QUESTION);
+        assertThat(PostCategory.from("질문하기")).isEqualTo(PostCategory.QUESTION);
     }
 
     @Test

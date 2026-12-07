@@ -80,6 +80,21 @@ class PostCommandServiceTest {
         }
 
         @Test
+        @DisplayName("QUESTION 카테고리를 그대로 저장한다")
+        void createsQuestionCategoryPost() {
+            AppUser writer = appUser(1L);
+            stubSave();
+
+            postCommandService.createPost(writer,
+                    new PostCreateRequest("여기 주차 되나요?", PostCategory.QUESTION,
+                            null, null, null, null, null, null));
+
+            ArgumentCaptor<Post> captor = ArgumentCaptor.forClass(Post.class);
+            verify(postRepository).saveAndFlush(captor.capture());
+            assertThat(captor.getValue().getCategory()).isEqualTo(PostCategory.QUESTION);
+        }
+
+        @Test
         @DisplayName("스웨거 기본 좌표 (0,0)은 위치로 저장하지 않는다")
         void ignoresZeroCoordinatesWhenNoImages() {
             AppUser writer = appUser(1L);

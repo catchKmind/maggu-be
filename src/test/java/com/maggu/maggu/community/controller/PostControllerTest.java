@@ -37,6 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
@@ -172,6 +173,24 @@ class PostControllerTest {
                                     """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.postId").value(11));
+        }
+
+        @Test
+        @DisplayName("한글 질문 카테고리로도 작성할 수 있다")
+        void createsQuestionPostWithKoreanCategory() throws Exception {
+            authenticateAs(appUser(1L));
+            given(commandService.createPost(any(), any())).willReturn(
+                    PostCreateResponse.builder().postId(12L).slug("qna124").build());
+
+            mockMvc.perform(post("/api/v1/community/posts")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"content":"여기 주차 되나요?","category":"질문"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.postId").value(12));
+
+            verify(commandService).createPost(any(), argThat(request -> request.category() == PostCategory.QUESTION));
         }
     }
 
