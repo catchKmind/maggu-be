@@ -9,7 +9,6 @@ import com.maggu.maggu.community.repository.PostStickerReactionRepository;
 import com.maggu.maggu.sticker.repository.StickerRepository;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
-import com.maggu.maggu.global.storage.CloudFrontUrlResolver;
 import com.maggu.maggu.user.entity.AppUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,34 +25,32 @@ public class StickerReactionService {
     private final PostStickerReactionRepository reactionRepository;
     private final StickerRepository stickerRepository;
     private final PostQueryService postQueryService;
-    private final CloudFrontUrlResolver cloudFrontUrlResolver;
 
-    // 유저당 게시물당 스티커 1개. 같은 스티커 재클릭 시 취소, 다른 스티커면 교체
+    // 한 게시글에 스티커 여러 개 가능. 같은 스티커 재클릭 시 그 스티커만 취소
     public StickerReactionResponse react(AppUser user, Long postId, Long stickerId) {
         Post post = postQueryService.getActivePost(postId);
         Sticker sticker = stickerRepository.findById(stickerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.STICKER_NOT_FOUND));
 
-        Optional<PostStickerReaction> existing = reactionRepository.findByPostAndUser(post, user);
-        Sticker current = sticker;
+        Optional<PostStickerReaction> existing = reactionRepository.findByPostAndUserAndSticker(post, user, sticker);
+        Long toggledStickerId = stickerId;
         if (existing.isPresent()) {
-            PostStickerReaction reaction = existing.get();
-            if (reaction.getSticker().getId().equals(stickerId)) {
-                reactionRepository.delete(reaction);
-                current = null;
-            } else {
-                reaction.changeSticker(sticker);
-            }
+            reactionRepository.delete(existing.get());
+            reactionRepository.flush();
+            toggledStickerId = null;
         } else {
             reactionRepository.save(PostStickerReaction.builder().post(post).user(user).sticker(sticker).build());
         }
 
         List<StickerReactionItem> stickerReactions = postQueryService.getStickerReactions(post, user);
+        List<Long> myReactionStickerIds = stickerReactions.stream()
+                .filter(StickerReactionItem::reactedByMe)
+                .map(StickerReactionItem::stickerId)
+                .toList();
         return StickerReactionResponse.builder()
                 .postId(postId)
-                .myReactionSticker(current == null ? null : current.getName())
-                .myReactionStickerId(current == null ? null : current.getId())
-                .myReactionStickerImageUrl(current == null ? null : cloudFrontUrlResolver.toPublicUrl(current.getImageUrl()))
+                .toggledStickerId(toggledStickerId)
+                .myReactionStickerIds(myReactionStickerIds)
                 .stickerReactions(stickerReactions)
                 .build();
     }

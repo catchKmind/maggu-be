@@ -9,8 +9,7 @@ import java.util.List;
 @Builder
 public class StickerReactionResponse {
     private Long postId;
-    private String myReactionSticker; // 취소된 경우 null
-    private Long myReactionStickerId;
-    private String myReactionStickerImageUrl;
+    private Long toggledStickerId; // 방금 단 스티커. 취소면 null
+    private List<Long> myReactionStickerIds;
     private List<StickerReactionItem> stickerReactions;
 }

@@ -18,10 +18,14 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+// 기존 uq_reaction_post_user(post_id, user_id)는 ddl-auto가 안 지우므로 운영 DB에서 DROP 필요
 @Entity
 @Table(
         name = "post_sticker_reaction",
-        uniqueConstraints = @UniqueConstraint(name = "uq_reaction_post_user", columnNames = {"post_id", "user_id"})
+        uniqueConstraints = @UniqueConstraint(
+                name = "uq_reaction_post_user_sticker",
+                columnNames = {"post_id", "user_id", "sticker_id"}
+        )
 )
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -51,8 +55,4 @@ public class PostStickerReaction extends BaseEntity {
         this.sticker = sticker;
     }
 
-    // 유저당 게시물당 스티커 1개 — 변경은 DELETE+INSERT가 아니라 이 필드 UPDATE로 처리
-    public void changeSticker(Sticker sticker) {
-        this.sticker = sticker;
-    }
 }

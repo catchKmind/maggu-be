@@ -16,7 +16,9 @@ public interface PostStickerReactionRepository extends JpaRepository<PostSticker
 
     boolean existsBySticker(Sticker sticker);
 
-    Optional<PostStickerReaction> findByPostAndUser(Post post, AppUser user);
+    Optional<PostStickerReaction> findByPostAndUserAndSticker(Post post, AppUser user, Sticker sticker);
+
+    List<PostStickerReaction> findByPostAndUser(Post post, AppUser user);
 
     @Query("""
             SELECT r.sticker AS sticker, COUNT(r) AS count
