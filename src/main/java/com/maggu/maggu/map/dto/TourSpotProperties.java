@@ -1,7 +1,7 @@
 package com.maggu.maggu.map.dto;
 
 import com.maggu.maggu.map.client.ContentType;
-import com.maggu.maggu.map.client.TourSpotItem;
+import com.maggu.maggu.map.entity.TourSpot;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /*
@@ -20,7 +20,7 @@ public record TourSpotProperties(
         @Schema(description = "오늘 기준 진행중인 축제/공연/행사인지 여부. true면 지도 핀에 🔥(진행중 이벤트) 아이콘을 표시하는 데 사용한다. 축제가 아니거나 오늘 진행중이 아니면 false")
         boolean isOngoingEvent
 ) {
-    public static TourSpotProperties from(TourSpotItem spot, boolean isOngoingEvent) {
-        return new TourSpotProperties(spot.contentId(), spot.contentType(), spot.title(), isOngoingEvent);
+    public static TourSpotProperties from(TourSpot spot, boolean isOngoingEvent) {
+        return new TourSpotProperties(spot.getContentId(), spot.getContentType(), spot.getTitle(), isOngoingEvent);
     }
 }

@@ -9,7 +9,9 @@ import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
 import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.*;
+import com.maggu.maggu.map.entity.TourSpot;
 import com.maggu.maggu.map.enums.MapCategory;
+import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.post.repository.MapPostProjection;
 import com.maggu.maggu.post.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,7 @@ public class MapService {
     private final TourApiClient tourApiClient;
     private final TourSpotCache tourSpotCache;
     private final OngoingFestivalCache ongoingFestivalCache;
+    private final TourSpotRepository tourSpotRepository;
 
     public MapSpotDetail getMapSpotDetail(String contentId) {
         return getMapSpotDetail(contentId, AppLocale.KO);
@@ -50,10 +53,9 @@ public class MapService {
         AppLocale resolved = resolveLocale(locale);
         validateBbox(minLat, minLng, maxLat, maxLng);
 
-        List<TourSpotItem> tourSpotItems = tourSpotCache.findInBbox(
-                resolved, minLng, minLat, maxLng, maxLat);
+        List<TourSpot> tourSpots = tourSpotRepository.findInBbox(resolved.name(), minLng, minLat, maxLng, maxLat);
 
-        List<MapSpotFeature> features = tourSpotItems.stream()
+        List<MapSpotFeature> features = tourSpots.stream()
                 .map(spot -> toFeature(resolved, spot))
                 .toList();
 
@@ -117,11 +119,11 @@ public class MapService {
                 .toList();
     }
 
-    private MapSpotFeature toFeature(AppLocale locale, TourSpotItem spot) {
+    private MapSpotFeature toFeature(AppLocale locale, TourSpot spot) {
 
-        MapGeometry geometry = MapGeometry.of(spot.mapX(), spot.mapY());
+        MapGeometry geometry = MapGeometry.of(spot.getLocation().getX(), spot.getLocation().getY());
         TourSpotProperties properties = TourSpotProperties.from(
-                spot, ongoingFestivalCache.isOngoing(locale, spot.contentId()));
+                spot, ongoingFestivalCache.isOngoing(locale, spot.getContentId()));
 
         return MapSpotFeature.of(geometry, properties);
     }

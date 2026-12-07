@@ -13,17 +13,24 @@ import com.maggu.maggu.map.dto.MapPostsResponse;
 import com.maggu.maggu.map.dto.MapSpotDetail;
 import com.maggu.maggu.map.dto.MapSpotFeature;
 import com.maggu.maggu.map.dto.MapSpotsResponse;
+import com.maggu.maggu.map.entity.TourSpot;
 import com.maggu.maggu.map.enums.MapCategory;
+import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.post.repository.MapPostProjection;
 import com.maggu.maggu.post.repository.PostRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.locationtech.jts.geom.Coordinate;
+import org.locationtech.jts.geom.GeometryFactory;
+import org.locationtech.jts.geom.PrecisionModel;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +48,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @ExtendWith(MockitoExtension.class)
 class MapServiceTest {
 
+    private static final GeometryFactory GEOMETRY_FACTORY = new GeometryFactory(new PrecisionModel(), 4326);
+
     @Mock
     private PostRepository postRepository;
 
@@ -53,6 +62,9 @@ class MapServiceTest {
     @Mock
     private OngoingFestivalCache ongoingFestivalCache;
 
+    @Mock
+    private TourSpotRepository tourSpotRepository;
+
     @InjectMocks
     private MapService mapService;
 
@@ -63,8 +75,8 @@ class MapServiceTest {
         @Test
         @DisplayName("bbox 안의 스팟을 GeoJSON FeatureCollection으로 변환해 반환한다")
         void getMapSpots() {
-            TourSpotItem spot = new TourSpotItem("126234", ContentType.TOURIST_ATTRACTION, "남산타워", null, 127.05, 37.55);
-            given(spotCache.findInBbox(AppLocale.KO, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
+            TourSpot spot = tourSpot(AppLocale.KO, "126234", ContentType.TOURIST_ATTRACTION, "남산타워", 127.05, 37.55);
+            given(tourSpotRepository.findInBbox("KO", 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
 
             MapSpotsResponse response = mapService.getMapSpots(37.4, 126.8, 37.7, 127.2);
 
@@ -74,6 +86,7 @@ class MapServiceTest {
             MapSpotFeature feature = response.features().get(0);
             assertThat(feature.type()).isEqualTo("Feature");
             assertThat(feature.geometry().type()).isEqualTo("Point");
+            // Point의 x(경도), y(위도)가 GeoJSON [경도, 위도] 순서로 내려가야 한다
             assertThat(feature.geometry().coordinates()).containsExactly(127.05, 37.55);
             assertThat(feature.properties().contentId()).isEqualTo("126234");
             assertThat(feature.properties().contentType()).isEqualTo(ContentType.TOURIST_ATTRACTION);
@@ -84,8 +97,8 @@ class MapServiceTest {
         @Test
         @DisplayName("진행 중인 축제 contentId면 isOngoingEvent가 true다")
         void marksOngoingFestivalAsOngoingEvent() {
-            TourSpotItem spot = new TourSpotItem("126234", ContentType.FESTIVAL, "막꾸 축제", null, 127.05, 37.55);
-            given(spotCache.findInBbox(AppLocale.KO, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
+            TourSpot spot = tourSpot(AppLocale.KO, "126234", ContentType.FESTIVAL, "막꾸 축제", 127.05, 37.55);
+            given(tourSpotRepository.findInBbox("KO", 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
             given(ongoingFestivalCache.isOngoing(AppLocale.KO, "126234")).willReturn(true);
 
             MapSpotsResponse response = mapService.getMapSpots(37.4, 126.8, 37.7, 127.2);
@@ -94,10 +107,10 @@ class MapServiceTest {
         }
 
         @Test
-        @DisplayName("lang=EN이면 진행 중 축제 여부도 EN 캐시로 조회한다")
-        void checksOngoingFestivalWithRequestLocale() {
-            TourSpotItem spot = new TourSpotItem("264337", ContentType.FESTIVAL, "Maggu Festival", null, 127.05, 37.55);
-            given(spotCache.findInBbox(AppLocale.EN, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
+        @DisplayName("lang=EN이면 EN 행을 조회하고, 진행 중 축제 여부도 EN 캐시로 조회한다")
+        void queriesWithRequestLocale() {
+            TourSpot spot = tourSpot(AppLocale.EN, "264337", ContentType.FESTIVAL, "Maggu Festival", 127.05, 37.55);
+            given(tourSpotRepository.findInBbox("EN", 126.8, 37.4, 127.2, 37.7)).willReturn(List.of(spot));
             given(ongoingFestivalCache.isOngoing(AppLocale.EN, "264337")).willReturn(true);
 
             MapSpotsResponse response = mapService.getMapSpots(37.4, 126.8, 37.7, 127.2, AppLocale.EN);
@@ -107,19 +120,29 @@ class MapServiceTest {
         }
 
         @Test
-        @DisplayName("좌표는 캐시에 (경도, 위도, 경도, 위도) 순서로 전달한다")
-        void passesLngLatInCorrectOrderToCache() {
-            given(spotCache.findInBbox(AppLocale.KO, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of());
+        @DisplayName("locale이 null이면 KO로 조회한다")
+        void fallsBackToKoWhenLocaleIsNull() {
+            given(tourSpotRepository.findInBbox("KO", 126.8, 37.4, 127.2, 37.7)).willReturn(List.of());
+
+            mapService.getMapSpots(37.4, 126.8, 37.7, 127.2, null);
+
+            verify(tourSpotRepository).findInBbox("KO", 126.8, 37.4, 127.2, 37.7);
+        }
+
+        @Test
+        @DisplayName("좌표는 리포지토리에 (경도, 위도, 경도, 위도) 순서로 전달한다")
+        void passesLngLatInCorrectOrderToRepository() {
+            given(tourSpotRepository.findInBbox("KO", 126.8, 37.4, 127.2, 37.7)).willReturn(List.of());
 
             mapService.getMapSpots(37.4, 126.8, 37.7, 127.2);
 
-            verify(spotCache).findInBbox(AppLocale.KO, 126.8, 37.4, 127.2, 37.7);
+            verify(tourSpotRepository).findInBbox("KO", 126.8, 37.4, 127.2, 37.7);
         }
 
         @Test
         @DisplayName("bbox 안에 스팟이 없으면 features가 빈 리스트인 응답을 반환한다")
         void returnsEmptyFeaturesWhenNoSpotsInBbox() {
-            given(spotCache.findInBbox(AppLocale.KO, 126.8, 37.4, 127.2, 37.7)).willReturn(List.of());
+            given(tourSpotRepository.findInBbox("KO", 126.8, 37.4, 127.2, 37.7)).willReturn(List.of());
 
             MapSpotsResponse response = mapService.getMapSpots(37.4, 126.8, 37.7, 127.2);
 
@@ -134,7 +157,7 @@ class MapServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
 
-            verifyNoInteractions(spotCache);
+            verifyNoInteractions(tourSpotRepository);
         }
 
         @Test
@@ -144,7 +167,19 @@ class MapServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
 
-            verifyNoInteractions(spotCache);
+            verifyNoInteractions(tourSpotRepository);
+        }
+
+        // TourSpot은 JdbcTemplate upsert로만 생성되어 생성자/빌더가 없으므로 리플렉션으로 만든다
+        private TourSpot tourSpot(AppLocale locale, String contentId, ContentType contentType, String title,
+                                  double lng, double lat) {
+            TourSpot spot = BeanUtils.instantiateClass(TourSpot.class);
+            ReflectionTestUtils.setField(spot, "locale", locale);
+            ReflectionTestUtils.setField(spot, "contentId", contentId);
+            ReflectionTestUtils.setField(spot, "contentType", contentType);
+            ReflectionTestUtils.setField(spot, "title", title);
+            ReflectionTestUtils.setField(spot, "location", GEOMETRY_FACTORY.createPoint(new Coordinate(lng, lat)));
+            return spot;
         }
     }
 
