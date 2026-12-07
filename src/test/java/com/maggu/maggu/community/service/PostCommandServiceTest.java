@@ -203,6 +203,55 @@ class PostCommandServiceTest {
         }
     }
 
+    @Nested
+    @DisplayName("updatePost")
+    class UpdatePost {
+
+        @Test
+        @DisplayName("작성자면 본문과 카테고리를 수정한다")
+        void updatesContentAndCategory() {
+            AppUser writer = appUser(1L);
+            Post post = existingPost(writer);
+            given(postQueryService.getActivePost(10L)).willReturn(post);
+
+            var result = postCommandService.updatePost(writer, 10L,
+                    new PostCreateRequest("수정된 본문", PostCategory.QUESTION,
+                            null, null, null, null, null, null));
+
+            assertThat(result.isUpdated()).isTrue();
+            assertThat(post.getContent()).isEqualTo("수정된 본문");
+            assertThat(post.getTitle()).isEqualTo("수정된 본문");
+            assertThat(post.getCategory()).isEqualTo(PostCategory.QUESTION);
+            verify(postImageRepository).deleteByPost(post);
+        }
+
+        @Test
+        @DisplayName("다른 사람 글은 수정할 수 없다")
+        void rejectsOtherUsersPost() {
+            AppUser writer = appUser(1L);
+            Post post = existingPost(writer);
+            given(postQueryService.getActivePost(10L)).willReturn(post);
+
+            assertThatThrownBy(() -> postCommandService.updatePost(appUser(2L), 10L,
+                    new PostCreateRequest("수정", PostCategory.RECOMMEND,
+                            null, null, null, null, null, null)))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.POST_ACCESS_DENIED));
+        }
+    }
+
+    private Post existingPost(AppUser writer) {
+        Post post = Post.builder()
+                .user(writer)
+                .slug("slug10")
+                .title("원래 제목")
+                .content("원래 본문")
+                .category(PostCategory.RECOMMEND)
+                .build();
+        ReflectionTestUtils.setField(post, "id", 10L);
+        return post;
+    }
+
     private void stubSave() {
         given(postRepository.saveAndFlush(any(Post.class))).willAnswer(invocation -> {
             Post toSave = invocation.getArgument(0);

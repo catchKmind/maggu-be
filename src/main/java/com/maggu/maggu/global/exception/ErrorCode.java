@@ -39,7 +39,7 @@ public enum ErrorCode {
 
     // Post
     POST_NOT_FOUND(HttpStatus.NOT_FOUND, "POST-001", "게시글을 찾을 수 없습니다."),
-    POST_ACCESS_DENIED(HttpStatus.FORBIDDEN, "POST-002", "본인이 작성한 게시글만 삭제할 수 있습니다."),
+    POST_ACCESS_DENIED(HttpStatus.FORBIDDEN, "POST-002", "본인이 작성한 게시글만 수정/삭제할 수 있습니다."),
     POST_IMAGE_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "POST-003", "사진은 최대 4장까지 첨부할 수 있습니다."),
     POST_LOCATION_REQUIRED(HttpStatus.BAD_REQUEST, "POST-004", "사진이 포함된 게시글은 위치 정보가 필요합니다."),
 

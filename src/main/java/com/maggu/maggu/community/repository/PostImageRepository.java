@@ -12,4 +12,6 @@ public interface PostImageRepository extends JpaRepository<PostImage, Long> {
 
     // 여러 게시글을 한 번에 조회할 때(피드 목록) N+1 방지용
     List<PostImage> findByPostInOrderBySortOrderAsc(List<Post> posts);
+
+    void deleteByPost(Post post);
 }

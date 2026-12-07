@@ -92,6 +92,17 @@ public class Post extends BaseEntity {
         }
         return this.user.getId().equals(requester.getId());
     }
+
+    public void update(String title, String content, Point location,
+                       String tourismContentId, String placeName, PostCategory category) {
+        this.title = title;
+        this.content = content;
+        this.location = location;
+        this.tourismContentId = tourismContentId;
+        this.placeName = placeName;
+        this.category = category;
+    }
+
     public void markDeleted() {
         this.deleted = true;
     }

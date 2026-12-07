@@ -5,6 +5,7 @@ import com.maggu.maggu.community.dto.request.PostCreateRequest;
 import com.maggu.maggu.community.dto.response.PageResponse;
 import com.maggu.maggu.community.dto.response.PostCreateResponse;
 import com.maggu.maggu.community.dto.response.PostSummaryResponse;
+import com.maggu.maggu.community.dto.response.PostUpdateResponse;
 import com.maggu.maggu.community.entity.PostCategory;
 import com.maggu.maggu.post.dto.enums.FeedSort;
 import com.maggu.maggu.post.dto.response.PostFeedItemResponse;
@@ -45,6 +46,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -191,6 +193,44 @@ class PostControllerTest {
                     .andExpect(jsonPath("$.data.postId").value(12));
 
             verify(commandService).createPost(any(), argThat(request -> request.category() == PostCategory.QUESTION));
+        }
+    }
+
+    @Nested
+    @DisplayName("PATCH /api/v1/community/posts/{postId}")
+    class UpdatePost {
+
+        @Test
+        @DisplayName("정상 요청이면 수정 완료를 반환한다")
+        void updatesPost() throws Exception {
+            authenticateAs(appUser(1L));
+            given(commandService.updatePost(any(), eq(10L), any()))
+                    .willReturn(PostUpdateResponse.builder().postId(10L).updated(true).build());
+
+            mockMvc.perform(patch("/api/v1/community/posts/10")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"content":"수정된 본문","category":"QUESTION"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.postId").value(10))
+                    .andExpect(jsonPath("$.data.updated").value(true));
+        }
+
+        @Test
+        @DisplayName("다른 사람 글이면 403을 반환한다")
+        void returnsForbiddenWhenNotAuthor() throws Exception {
+            authenticateAs(appUser(2L));
+            willThrow(new BusinessException(ErrorCode.POST_ACCESS_DENIED))
+                    .given(commandService).updatePost(any(), eq(10L), any());
+
+            mockMvc.perform(patch("/api/v1/community/posts/10")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"content":"수정된 본문","category":"RECOMMEND"}
+                                    """))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("POST-002"));
         }
     }
 
