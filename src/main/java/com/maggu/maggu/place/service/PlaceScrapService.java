@@ -4,8 +4,8 @@ import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.response.CursorPageResponse;
-import com.maggu.maggu.map.cache.TourSpotCache;
-import com.maggu.maggu.map.client.TourSpotItem;
+import com.maggu.maggu.map.entity.TourSpot;
+import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
 import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
@@ -25,6 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 
 @Service
@@ -35,7 +38,7 @@ public class PlaceScrapService {
     private final PlaceFolderRepository placeFolderRepository;
     private final PlaceScrapRepository placeScrapRepository;
     private final StickerRepository stickerRepository;
-    private final TourSpotCache tourSpotCache;
+    private final TourSpotRepository tourSpotRepository;
 
     @Transactional
     public PlaceScrapCreateResponse createPlaceScrap(AppUser user, PlaceScrapCreateRequest request) {
@@ -74,12 +77,13 @@ public class PlaceScrapService {
 
         List<PlaceScrap> fetched = placeScrapRepository.findPageByPlaceFolderId(placeFolder.getId(), createdAt, cursorId, size + 1);
 
-        CursorPageResponse<PlaceScrapResponse> page = CursorPageResponse.of(fetched, size, scrap -> PlaceScrapCursor.from(scrap).encode())
-                .map(scrap -> {
-                    TourSpotItem spot = tourSpotCache.findByContentId(locale, scrap.getTourismContentId())
-                            .orElse(null); // 캐시에 없으면 null
-                    return toResponse(scrap, spot);
-                });
+        CursorPageResponse<PlaceScrap> scrapPage =
+                CursorPageResponse.of(fetched, size, scrap -> PlaceScrapCursor.from(scrap).encode());
+
+        Map<String, TourSpot> spotByContentId = findSpotByContentId(locale, scrapPage.getContent());
+
+        CursorPageResponse<PlaceScrapResponse> page = scrapPage.map(scrap ->
+                toResponse(scrap, spotByContentId.get(scrap.getTourismContentId())));
 
         return PlaceFolderScrapsResponse.builder()
                 .totalScrapCount(placeScrapRepository.countByPlaceFolder(placeFolder))
@@ -88,6 +92,7 @@ public class PlaceScrapService {
                 .build();
     }
 
+    // ----- private methods -----
     private static PlaceScrapCreateResponse toResponse(PlaceScrap scrap, Sticker sticker) {
         return PlaceScrapCreateResponse.builder()
                 .placeScrapId(scrap.getId())
@@ -97,12 +102,12 @@ public class PlaceScrapService {
                 .build();
     }
 
-    private static PlaceScrapResponse toResponse(PlaceScrap placeScrap, TourSpotItem spot) {
+    private static PlaceScrapResponse toResponse(PlaceScrap placeScrap, TourSpot spot) {
         return PlaceScrapResponse.builder()
                 .placeScrapId(placeScrap.getId())
                 .tourismContentId(placeScrap.getTourismContentId())
-                .placeName(spot == null ? null : spot.title())
-                .placeAddress(spot == null ? null : spot.address())
+                .placeName(spot == null ? null : spot.getTitle())
+                .placeAddress(spot == null ? null : spot.getAddress())
                 .stickerId(placeScrap.getSticker().getId())
                 .build();
     }
@@ -127,4 +132,17 @@ public class PlaceScrapService {
         return sticker;
     }
 
+    private Map<String, TourSpot> findSpotByContentId(AppLocale locale, List<PlaceScrap> scraps) {
+        if (scraps.isEmpty()) {
+            return Map.of();
+        }
+
+        AppLocale resolved = locale == null ? AppLocale.KO : locale;
+        List<String> contentIds = scraps.stream()
+                .map(PlaceScrap::getTourismContentId)
+                .toList();
+
+        return tourSpotRepository.findByLocaleAndContentIdIn(resolved, contentIds).stream()
+                .collect(Collectors.toMap(TourSpot::getContentId, Function.identity()));
+    }
 }

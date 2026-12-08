@@ -2,7 +2,6 @@ package com.maggu.maggu.map.scheduler;
 
 import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.exception.BusinessException;
-import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.AreaSpotResult;
 import com.maggu.maggu.map.client.TourApiClient;
 import com.maggu.maggu.map.client.TourServiceArea;
@@ -24,45 +23,42 @@ import java.time.temporal.ChronoUnit;
 @Component
 @RequiredArgsConstructor
 @Profile("!test")
-public class TourSpotCacheScheduler {
+public class TourSpotSyncScheduler {
 
     private final TourApiClient tourApiClient;
-    private final TourSpotCache tourSpotCache;
     private final TourSpotRepository tourSpotRepository;
 
     @EventListener(ApplicationReadyEvent.class)
     @Order(1)
-    public void init() {
+    public void syncOnStartup() {
         for (AppLocale locale : AppLocale.values()) {
-            init(locale);
+            syncIfEmpty(locale);
         }
     }
 
     @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Seoul")
-    public void refreshAt3Am() {
+    public void syncAt3Am() {
         for (AppLocale locale : AppLocale.values()) {
-            refresh(locale);
+            sync(locale);
         }
     }
 
-    // ---------- private methods ----------
-
-    private void init(AppLocale locale) {
-        if (!tourSpotCache.isEmpty(locale)) {
-            log.info("[MAP] TourSpotCache에 이미 값 있음, locale={}", locale);
+    // ----- private methods -----
+    private void syncIfEmpty(AppLocale locale) {
+        if (tourSpotRepository.existsByLocale(locale)) {
+            log.info("[MAP] tour_spot에 행 있음(동기화 건너뜀): 언어={}", locale);
             return;
         }
-        refresh(locale);
+        sync(locale);
     }
 
-    private void refresh(AppLocale locale) {
+    private void sync(AppLocale locale) {
         Instant syncedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         boolean allComplete = true;
 
         for (TourServiceArea area : TourServiceArea.values()) {
             try {
                 AreaSpotResult result = tourApiClient.findAllByArea(area, locale);
-                tourSpotCache.putAll(locale, result.items());
                 tourSpotRepository.upsertAll(locale, result.items(), syncedAt);
                 log.info("[MAP] DB UPSERT SUCCESS: 언어={}, 지역={}, 적재 건수={}건", locale, area.getKoName(), result.items().size());
 

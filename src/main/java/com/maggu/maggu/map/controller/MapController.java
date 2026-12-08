@@ -35,7 +35,7 @@ public class MapController {
 
     @Operation(summary = "지도 범위 내 관광지 스팟 조회",
             description = "bbox(뷰포트) 내 관광지 스팟 목록을 GeoJSON으로 반환한다. " +
-                    "lang이 있으면 그 언어의 TourAPI 캐시를 쓰고, 없으면 로그인한 유저의 locale, 그것도 없으면 KO.")
+                    "lang이 있으면 그 언어의 관광지(tour_spot)를 조회하고, 없으면 로그인한 유저의 locale, 그것도 없으면 KO.")
     @GetMapping("/spots")
     public MapSpotsResponse getSpots(
             @Parameter(description = "bbox 최소 위도 (-90 ~ 90)") @RequestParam double minLat,

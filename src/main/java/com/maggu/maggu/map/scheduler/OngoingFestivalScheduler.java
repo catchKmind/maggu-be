@@ -30,7 +30,6 @@ public class OngoingFestivalScheduler {
     @Order(1)
     public void init() {
         for (AppLocale locale : AppLocale.values()) {
-            log.info("[MAP] OngoingFestivalCache({}) 적재 준비", locale);
             callSearchFestivalAPI(locale);
             log.info("[MAP] OngoingFestivalCache({}) 적재 완료", locale);
         }
@@ -39,7 +38,6 @@ public class OngoingFestivalScheduler {
     @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Seoul")
     public void callSearchFestivalAPIAtMidNight() {
         for (AppLocale locale : AppLocale.values()) {
-            log.info("[MAP] OngoingFestivalCache({}) 배치 준비", locale);
             callSearchFestivalAPI(locale);
             log.info("[MAP] OngoingFestivalCache({}) 배치 완료", locale);
         }

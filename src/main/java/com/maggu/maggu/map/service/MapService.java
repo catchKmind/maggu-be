@@ -4,12 +4,11 @@ import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.map.cache.OngoingFestivalCache;
-import com.maggu.maggu.map.cache.TourSpotCache;
-import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
-import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.*;
+import com.maggu.maggu.map.entity.TourSpot;
 import com.maggu.maggu.map.enums.MapCategory;
+import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.post.repository.MapPostProjection;
 import com.maggu.maggu.post.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
@@ -26,8 +25,8 @@ public class MapService {
 
     private final PostRepository postRepository;
     private final TourApiClient tourApiClient;
-    private final TourSpotCache tourSpotCache;
     private final OngoingFestivalCache ongoingFestivalCache;
+    private final TourSpotRepository tourSpotRepository;
 
     public MapSpotDetail getMapSpotDetail(String contentId) {
         return getMapSpotDetail(contentId, AppLocale.KO);
@@ -35,11 +34,8 @@ public class MapService {
 
     public MapSpotDetail getMapSpotDetail(String contentId, AppLocale locale) {
         AppLocale resolved = resolveLocale(locale);
-        MapSpotDetail mapSpotDetail = tourApiClient.findSpotDetail(contentId, resolved);
 
-        tourSpotCache.put(resolved, toSpot(mapSpotDetail));
-
-        return mapSpotDetail;
+        return tourApiClient.findSpotDetail(contentId, resolved);
     }
 
     public MapSpotsResponse getMapSpots(double minLat, double minLng, double maxLat, double maxLng) {
@@ -50,10 +46,9 @@ public class MapService {
         AppLocale resolved = resolveLocale(locale);
         validateBbox(minLat, minLng, maxLat, maxLng);
 
-        List<TourSpotItem> tourSpotItems = tourSpotCache.findInBbox(
-                resolved, minLng, minLat, maxLng, maxLat);
+        List<TourSpot> tourSpots = tourSpotRepository.findInBbox(resolved.name(), minLng, minLat, maxLng, maxLat);
 
-        List<MapSpotFeature> features = tourSpotItems.stream()
+        List<MapSpotFeature> features = tourSpots.stream()
                 .map(spot -> toFeature(resolved, spot))
                 .toList();
 
@@ -83,6 +78,7 @@ public class MapService {
         return MapPostsResponse.of(features);
     }
 
+    // ----- private methods -----
     // 같은 tourismContentId를 공유하는 게시글 개수
     private Map<String, Long> countByTourismContentId(List<MapPostProjection> projections) {
         return projections.stream()
@@ -100,28 +96,30 @@ public class MapService {
     private List<MapPostProjection> filterByCategory(List<MapPostProjection> projections, MapCategory category) {
 
         Set<String> tourContentIds = projections.stream()
-                .filter(p -> p.getTourismContentId() != null)
                 .map(MapPostProjection::getTourismContentId)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
 
-        // /detailCommon2 api 호출해서 contentTypeId를 얻어서 필터링에 활용
-        // Map<contentId, ContentType>
-        Map<String, ContentType> contentTypesByContentId = tourContentIds.stream()
-                .map(id -> Map.entry(id, tourApiClient.findContentType(id)))
-                .filter(entry -> entry.getValue().isPresent())
-                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().get()));
+        if (tourContentIds.isEmpty()) {
+            return List.of();
+        }
+
+        Set<String> matchedContentIds = tourSpotRepository
+                .findByLocaleAndContentTypeAndContentIdIn(AppLocale.KO, category.getContentType(), tourContentIds)
+                .stream()
+                .map(TourSpot::getContentId)
+                .collect(Collectors.toSet());
 
         return projections.stream()
-                .filter(p -> p.getTourismContentId() != null
-                        && category.getContentType().equals(contentTypesByContentId.get(p.getTourismContentId())))
+                .filter(p -> matchedContentIds.contains(p.getTourismContentId()))
                 .toList();
     }
 
-    private MapSpotFeature toFeature(AppLocale locale, TourSpotItem spot) {
+    private MapSpotFeature toFeature(AppLocale locale, TourSpot spot) {
 
-        MapGeometry geometry = MapGeometry.of(spot.mapX(), spot.mapY());
+        MapGeometry geometry = MapGeometry.of(spot.getLocation().getX(), spot.getLocation().getY());
         TourSpotProperties properties = TourSpotProperties.from(
-                spot, ongoingFestivalCache.isOngoing(locale, spot.contentId()));
+                spot, ongoingFestivalCache.isOngoing(locale, spot.getContentId()));
 
         return MapSpotFeature.of(geometry, properties);
     }
@@ -154,16 +152,5 @@ public class MapService {
 
     private AppLocale resolveLocale(AppLocale locale) {
         return locale == null ? AppLocale.KO : locale;
-    }
-
-    private TourSpotItem toSpot(MapSpotDetail mapSpotDetail) {
-        return TourSpotItem.builder()
-                .contentId(mapSpotDetail.contentId())
-                .contentType(mapSpotDetail.contentType())
-                .title(mapSpotDetail.title())
-                .address(mapSpotDetail.addr())
-                .mapX(mapSpotDetail.lng())
-                .mapY(mapSpotDetail.lat())
-                .build();
     }
 }

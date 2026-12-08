@@ -1,6 +1,8 @@
 package com.maggu.maggu.map.service;
 
 import com.maggu.maggu.map.dto.MapSpotDetail;
+import com.maggu.maggu.map.entity.TourSpot;
+import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.post.dto.enums.FeedSort;
 import com.maggu.maggu.post.dto.response.PostFeedItemResponse;
 import com.maggu.maggu.community.entity.PostImage;
@@ -10,12 +12,11 @@ import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.response.CursorPageResponse;
-import com.maggu.maggu.map.cache.TourSpotCache;
-import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.AutocompleteCandidateResponse;
 import com.maggu.maggu.post.entity.Post;
 import com.maggu.maggu.post.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,10 +36,10 @@ public class MapSearchService {
     private static final int SPOTS_MAX_RESULTS = 10;
     private static final Set<String> POPULAR_KEYWORDS = Set.of("HOT PLACES", "POPULAR", "인기");
 
-    private final TourSpotCache tourSpotCache;
     private final PostRepository postRepository;
     private final PostImageRepository postImageRepository;
     private final MapService mapService;
+    private final TourSpotRepository tourSpotRepository;
 
     public List<AutocompleteCandidateResponse> getAutocompleteCandidates(String keyword) {
         return getAutocompleteCandidates(keyword, AppLocale.KO);
@@ -46,16 +47,16 @@ public class MapSearchService {
 
     public List<AutocompleteCandidateResponse> getAutocompleteCandidates(String keyword, AppLocale locale) {
         String normalizeKeyword = normalizeKeyword(keyword);
+        AppLocale resolved = resolveLocale(locale);
 
-        List<TourSpotItem> spots = tourSpotCache.findByKeyword(
-                resolveLocale(locale), normalizeKeyword, AUTOCOMPLETE_MAX_RESULTS);
+        List<TourSpot> spots = tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(resolved, normalizeKeyword, Limit.of(AUTOCOMPLETE_MAX_RESULTS));
 
         return spots.stream()
                 .map(spot ->
                         AutocompleteCandidateResponse.builder()
-                                .contentId(spot.contentId())
-                                .contentType(spot.contentType())
-                                .title(spot.title())
+                                .contentId(spot.getContentId())
+                                .contentType(spot.getContentType())
+                                .title(spot.getTitle())
                                 .build())
                 .toList();
     }
@@ -116,8 +117,8 @@ public class MapSearchService {
 
         List<String> contentIds = isPopularKeyword(normalizeKeyword)
                 ? postRepository.findTopTourismContentIdsByScrapCount(SPOTS_MAX_RESULTS)
-                : tourSpotCache.findByKeyword(resolved, normalizeKeyword, SPOTS_MAX_RESULTS).stream()
-                .map(TourSpotItem::contentId)
+                : tourSpotRepository.findByLocaleAndTitleContainingIgnoreCase(resolved, normalizeKeyword, Limit.of(SPOTS_MAX_RESULTS)).stream()
+                .map(TourSpot::getContentId)
                 .toList();
 
         return contentIds.stream()
@@ -135,6 +136,7 @@ public class MapSearchService {
                 .toList();
     }
 
+    // ----- private methods -----
     private AppLocale resolveLocale(AppLocale locale) {
         return locale == null ? AppLocale.KO : locale;
     }
