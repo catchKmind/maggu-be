@@ -4,10 +4,8 @@ import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.map.cache.OngoingFestivalCache;
-import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
-import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.MapPostFeature;
 import com.maggu.maggu.map.dto.MapPostsResponse;
 import com.maggu.maggu.map.dto.MapSpotDetail;
@@ -25,7 +23,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.PrecisionModel;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -55,9 +52,6 @@ class MapServiceTest {
 
     @Mock
     private TourApiClient tourApiClient;
-
-    @Mock
-    private TourSpotCache spotCache;
 
     @Mock
     private OngoingFestivalCache ongoingFestivalCache;
@@ -407,8 +401,8 @@ class MapServiceTest {
     class GetMapSpotDetail {
 
         @Test
-        @DisplayName("TourAPI 조회 결과를 그대로 반환하고, 그 스팟(주소 포함)을 TourSpotCache에 upsert한다")
-        void returnsDetailAndUpsertsCache() {
+        @DisplayName("locale 없이 호출하면 KO로 TourAPI를 조회하고, 그 결과를 그대로 반환한다(관광지 테이블에는 쓰지 않는다)")
+        void returnsDetailWithDefaultLocale() {
             MapSpotDetail detail = new MapSpotDetail(
                     "126234", ContentType.TOURIST_ATTRACTION, "02-1234-5678", "남산타워",
                     "서울 용산구 남산공원길 105", List.of("https://img/a.jpg"),
@@ -418,30 +412,46 @@ class MapServiceTest {
             MapSpotDetail response = mapService.getMapSpotDetail("126234");
 
             assertThat(response).isEqualTo(detail);
-
-            ArgumentCaptor<TourSpotItem> captor = ArgumentCaptor.forClass(TourSpotItem.class);
-            verify(spotCache).put(eq(AppLocale.KO), captor.capture());
-
-            TourSpotItem cached = captor.getValue();
-            assertThat(cached.contentId()).isEqualTo("126234");
-            assertThat(cached.contentType()).isEqualTo(ContentType.TOURIST_ATTRACTION);
-            assertThat(cached.title()).isEqualTo("남산타워");
-            assertThat(cached.address()).isEqualTo("서울 용산구 남산공원길 105");
-            assertThat(cached.mapX()).isEqualTo(127.05);
-            assertThat(cached.mapY()).isEqualTo(37.55);
+            verifyNoInteractions(tourSpotRepository);
         }
 
         @Test
-        @DisplayName("TourAPI 조회가 실패하면 예외를 그대로 던지고, 캐시에는 아무것도 반영하지 않는다")
-        void doesNotUpsertCacheWhenTourApiFails() {
+        @DisplayName("요청 locale(EN)을 그대로 TourAPI 조회에 넘긴다")
+        void passesRequestedLocale() {
+            MapSpotDetail detail = new MapSpotDetail(
+                    "264337", ContentType.TOURIST_ATTRACTION, null, "Gyeongbokgung Palace",
+                    "161, Sajik-ro, Jongno-gu, Seoul", List.of(),
+                    null, null, null, 126.97, 37.57);
+            given(tourApiClient.findSpotDetail("264337", AppLocale.EN)).willReturn(detail);
+
+            MapSpotDetail response = mapService.getMapSpotDetail("264337", AppLocale.EN);
+
+            assertThat(response).isEqualTo(detail);
+        }
+
+        @Test
+        @DisplayName("locale이 null이면 KO로 TourAPI를 조회한다")
+        void fallsBackToKoWhenLocaleIsNull() {
+            MapSpotDetail detail = new MapSpotDetail(
+                    "126234", ContentType.TOURIST_ATTRACTION, null, "남산타워",
+                    "서울 용산구 남산공원길 105", List.of(),
+                    null, null, null, 127.05, 37.55);
+            given(tourApiClient.findSpotDetail("126234", AppLocale.KO)).willReturn(detail);
+
+            MapSpotDetail response = mapService.getMapSpotDetail("126234", null);
+
+            assertThat(response).isEqualTo(detail);
+        }
+
+        @Test
+        @DisplayName("TourAPI 조회가 실패하면 예외를 그대로 던진다")
+        void propagatesTourApiException() {
             given(tourApiClient.findSpotDetail("999", AppLocale.KO))
                     .willThrow(new BusinessException(ErrorCode.MAP_CONTENT_NOT_FOUND));
 
             assertThatThrownBy(() -> mapService.getMapSpotDetail("999"))
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MAP_CONTENT_NOT_FOUND));
-
-            verifyNoInteractions(spotCache);
         }
     }
 }

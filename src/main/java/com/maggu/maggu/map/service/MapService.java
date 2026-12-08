@@ -4,10 +4,8 @@ import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.map.cache.OngoingFestivalCache;
-import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
-import com.maggu.maggu.map.client.TourSpotItem;
 import com.maggu.maggu.map.dto.*;
 import com.maggu.maggu.map.entity.TourSpot;
 import com.maggu.maggu.map.enums.MapCategory;
@@ -28,7 +26,6 @@ public class MapService {
 
     private final PostRepository postRepository;
     private final TourApiClient tourApiClient;
-    private final TourSpotCache tourSpotCache;
     private final OngoingFestivalCache ongoingFestivalCache;
     private final TourSpotRepository tourSpotRepository;
 
@@ -38,11 +35,8 @@ public class MapService {
 
     public MapSpotDetail getMapSpotDetail(String contentId, AppLocale locale) {
         AppLocale resolved = resolveLocale(locale);
-        MapSpotDetail mapSpotDetail = tourApiClient.findSpotDetail(contentId, resolved);
 
-        tourSpotCache.put(resolved, toSpot(mapSpotDetail));
-
-        return mapSpotDetail;
+        return tourApiClient.findSpotDetail(contentId, resolved);
     }
 
     public MapSpotsResponse getMapSpots(double minLat, double minLng, double maxLat, double maxLng) {
@@ -156,16 +150,5 @@ public class MapService {
 
     private AppLocale resolveLocale(AppLocale locale) {
         return locale == null ? AppLocale.KO : locale;
-    }
-
-    private TourSpotItem toSpot(MapSpotDetail mapSpotDetail) {
-        return TourSpotItem.builder()
-                .contentId(mapSpotDetail.contentId())
-                .contentType(mapSpotDetail.contentType())
-                .title(mapSpotDetail.title())
-                .address(mapSpotDetail.addr())
-                .mapX(mapSpotDetail.lng())
-                .mapY(mapSpotDetail.lat())
-                .build();
     }
 }
