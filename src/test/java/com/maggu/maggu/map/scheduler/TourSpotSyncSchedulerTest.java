@@ -1,10 +1,8 @@
 package com.maggu.maggu.map.scheduler;
 
-import com.github.benmanes.caffeine.cache.Caffeine;
 import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
-import com.maggu.maggu.map.cache.TourSpotCache;
 import com.maggu.maggu.map.client.AreaSpotResult;
 import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
@@ -36,6 +34,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /*
  * 지역 수는 TourServiceArea에 활성화된 상수 수에 따라 달라진다(현재 서울 1개 — #129 임시 조치).
@@ -43,7 +42,7 @@ import static org.mockito.Mockito.verify;
  * 지역이 다시 늘어나면 같은 테스트가 그대로 여러 지역을 검증한다.
  */
 @ExtendWith(MockitoExtension.class)
-class TourSpotCacheSchedulerTest {
+class TourSpotSyncSchedulerTest {
 
     private static final TourServiceArea[] AREAS = TourServiceArea.values();
     private static final int AREA_COUNT = AREAS.length;
@@ -55,62 +54,76 @@ class TourSpotCacheSchedulerTest {
     @Mock
     private TourSpotRepository tourSpotRepository;
 
-    private TourSpotCache tourSpotCache;
-    private TourSpotCacheScheduler scheduler;
+    private TourSpotSyncScheduler scheduler;
 
     @BeforeEach
     void setUp() {
-        tourSpotCache = new TourSpotCache(Caffeine.newBuilder().build());
-        scheduler = new TourSpotCacheScheduler(tourApiClient, tourSpotCache, tourSpotRepository);
+        scheduler = new TourSpotSyncScheduler(tourApiClient, tourSpotRepository);
     }
 
     @Nested
-    @DisplayName("init - 앱 기동 시 적재")
-    class Init {
+    @DisplayName("syncOnStartup - 앱 기동 시 동기화")
+    class SyncOnStartup {
 
         @Test
-        @DisplayName("캐시가 비어 있으면 모든 언어 × 모든 지역을 조회해 캐시와 DB에 적재한다")
-        void loadsAllLocalesAndAreasWhenCacheIsEmpty() {
+        @DisplayName("tour_spot에 행이 없으면 모든 언어 × 모든 지역을 조회해 DB에 적재한다")
+        void syncsAllLocalesAndAreasWhenTableIsEmpty() {
+            given(tourSpotRepository.existsByLocale(AppLocale.KO)).willReturn(false);
+            given(tourSpotRepository.existsByLocale(AppLocale.EN)).willReturn(false);
             givenAllAreasSucceed(AppLocale.KO);
             givenAllAreasSucceed(AppLocale.EN);
 
-            scheduler.init();
+            scheduler.syncOnStartup();
 
-            assertThat(titlesIn(AppLocale.KO)).hasSize(AREA_COUNT);
-            assertThat(titlesIn(AppLocale.EN)).hasSize(AREA_COUNT);
             verify(tourSpotRepository, times(AREA_COUNT)).upsertAll(eq(AppLocale.KO), anyList(), any());
             verify(tourSpotRepository, times(AREA_COUNT)).upsertAll(eq(AppLocale.EN), anyList(), any());
+            verify(tourSpotRepository).deleteSyncedBefore(eq(AppLocale.KO), any());
+            verify(tourSpotRepository).deleteSyncedBefore(eq(AppLocale.EN), any());
         }
 
         @Test
-        @DisplayName("캐시에 이미 값이 있는 언어는 TourAPI 호출도 DB 동기화도 하지 않는다")
-        void skipsLocaleThatAlreadyHasValuesInCache() {
-            tourSpotCache.putAll(AppLocale.KO, List.of(spot("KO-EXISTING")));
+        @DisplayName("행이 이미 있는 언어는 TourAPI 호출도 DB 동기화도 하지 않고, 비어 있는 언어만 동기화한다")
+        void skipsLocaleThatAlreadyHasRows() {
+            given(tourSpotRepository.existsByLocale(AppLocale.KO)).willReturn(true);
+            given(tourSpotRepository.existsByLocale(AppLocale.EN)).willReturn(false);
             givenAllAreasSucceed(AppLocale.EN);
 
-            scheduler.init();
+            scheduler.syncOnStartup();
 
             verify(tourApiClient, never()).findAllByArea(any(), eq(AppLocale.KO));
             verify(tourSpotRepository, never()).upsertAll(eq(AppLocale.KO), anyList(), any());
             verify(tourSpotRepository, never()).deleteSyncedBefore(eq(AppLocale.KO), any());
+            verify(tourSpotRepository, times(AREA_COUNT)).upsertAll(eq(AppLocale.EN), anyList(), any());
             verify(tourSpotRepository).deleteSyncedBefore(eq(AppLocale.EN), any());
+        }
+
+        @Test
+        @DisplayName("모든 언어에 행이 있으면 TourAPI를 전혀 호출하지 않는다(재시작마다 쿼터를 쓰지 않는다)")
+        void doesNotCallTourApiWhenAllLocalesHaveRows() {
+            given(tourSpotRepository.existsByLocale(AppLocale.KO)).willReturn(true);
+            given(tourSpotRepository.existsByLocale(AppLocale.EN)).willReturn(true);
+
+            scheduler.syncOnStartup();
+
+            verifyNoInteractions(tourApiClient);
+            verify(tourSpotRepository, never()).upsertAll(any(), anyList(), any());
+            verify(tourSpotRepository, never()).deleteSyncedBefore(any(), any());
         }
     }
 
     @Nested
-    @DisplayName("refreshAt3Am - 매일 새벽 3시 배치")
-    class DailyRefresh {
+    @DisplayName("syncAt3Am - 매일 새벽 3시 배치")
+    class SyncAt3Am {
 
         @Test
-        @DisplayName("캐시에 이미 값이 있어도 모든 언어 × 모든 지역을 다시 조회한다")
-        void callsTourApiEvenWhenCacheHasValues() {
-            tourSpotCache.putAll(AppLocale.KO, List.of(spot("KO-EXISTING")));
-            tourSpotCache.putAll(AppLocale.EN, List.of(spot("EN-EXISTING")));
+        @DisplayName("행 존재 여부를 확인하지 않고 모든 언어 × 모든 지역을 다시 조회한다")
+        void syncsAllLocalesWithoutCheckingExistingRows() {
             givenAllAreasSucceed(AppLocale.KO);
             givenAllAreasSucceed(AppLocale.EN);
 
-            scheduler.refreshAt3Am();
+            scheduler.syncAt3Am();
 
+            verify(tourSpotRepository, never()).existsByLocale(any());
             verify(tourApiClient, times(AREA_COUNT)).findAllByArea(any(), eq(AppLocale.KO));
             verify(tourApiClient, times(AREA_COUNT)).findAllByArea(any(), eq(AppLocale.EN));
         }
@@ -121,7 +134,7 @@ class TourSpotCacheSchedulerTest {
             givenAllAreasSucceed(AppLocale.KO);
             givenAllAreasSucceed(AppLocale.EN);
 
-            scheduler.refreshAt3Am();
+            scheduler.syncAt3Am();
 
             ArgumentCaptor<Instant> syncedAtCaptor = ArgumentCaptor.forClass(Instant.class);
             InOrder inOrder = inOrder(tourSpotRepository);
@@ -143,9 +156,9 @@ class TourSpotCacheSchedulerTest {
                     .willReturn(new AreaSpotResult(List.of(spot("KO-PARTIAL")), false));
             givenAllAreasSucceed(AppLocale.EN);
 
-            scheduler.refreshAt3Am();
+            scheduler.syncAt3Am();
 
-            assertThat(titlesIn(AppLocale.KO)).contains("장소 KO-PARTIAL");
+            verify(tourSpotRepository).upsertAll(eq(AppLocale.KO), eq(List.of(spot("KO-PARTIAL"))), any());
             verify(tourSpotRepository, times(AREA_COUNT)).upsertAll(eq(AppLocale.KO), anyList(), any());
             verify(tourSpotRepository, never()).deleteSyncedBefore(eq(AppLocale.KO), any());
         }
@@ -158,7 +171,7 @@ class TourSpotCacheSchedulerTest {
                     .willThrow(new BusinessException(ErrorCode.TOURISM_API_QUOTA_EXCEEDED));
             givenAllAreasSucceed(AppLocale.EN);
 
-            assertThatCode(() -> scheduler.refreshAt3Am()).doesNotThrowAnyException();
+            assertThatCode(() -> scheduler.syncAt3Am()).doesNotThrowAnyException();
 
             verify(tourSpotRepository, times(AREA_COUNT - 1)).upsertAll(eq(AppLocale.KO), anyList(), any());
             verify(tourSpotRepository, never()).deleteSyncedBefore(eq(AppLocale.KO), any());
@@ -172,7 +185,7 @@ class TourSpotCacheSchedulerTest {
             willThrow(new DataAccessResourceFailureException("db down"))
                     .given(tourSpotRepository).upsertAll(eq(AppLocale.KO), anyList(), any());
 
-            assertThatCode(() -> scheduler.refreshAt3Am()).doesNotThrowAnyException();
+            assertThatCode(() -> scheduler.syncAt3Am()).doesNotThrowAnyException();
 
             verify(tourSpotRepository, never()).deleteSyncedBefore(eq(AppLocale.KO), any());
         }
@@ -185,7 +198,7 @@ class TourSpotCacheSchedulerTest {
                     .willThrow(new BusinessException(ErrorCode.TOURISM_API_QUOTA_EXCEEDED));
             givenAllAreasSucceed(AppLocale.EN);
 
-            scheduler.refreshAt3Am();
+            scheduler.syncAt3Am();
 
             verify(tourSpotRepository, never()).deleteSyncedBefore(eq(AppLocale.KO), any());
             verify(tourSpotRepository).deleteSyncedBefore(eq(AppLocale.EN), any());
@@ -199,7 +212,7 @@ class TourSpotCacheSchedulerTest {
             given(tourSpotRepository.deleteSyncedBefore(eq(AppLocale.KO), any()))
                     .willThrow(new DataAccessResourceFailureException("db down"));
 
-            assertThatCode(() -> scheduler.refreshAt3Am()).doesNotThrowAnyException();
+            assertThatCode(() -> scheduler.syncAt3Am()).doesNotThrowAnyException();
 
             verify(tourSpotRepository, times(AREA_COUNT)).upsertAll(eq(AppLocale.EN), anyList(), any());
             verify(tourSpotRepository).deleteSyncedBefore(eq(AppLocale.EN), any());
@@ -212,12 +225,6 @@ class TourSpotCacheSchedulerTest {
             given(tourApiClient.findAllByArea(area, locale))
                     .willReturn(new AreaSpotResult(List.of(spot(locale + "-" + area.name())), true));
         }
-    }
-
-    private List<String> titlesIn(AppLocale locale) {
-        return tourSpotCache.findInBbox(locale, -180, -90, 180, 90).stream()
-                .map(TourSpotItem::title)
-                .toList();
     }
 
     private TourSpotItem spot(String contentId) {
