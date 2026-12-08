@@ -4,7 +4,6 @@ import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.map.cache.OngoingFestivalCache;
-import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.client.TourApiClient;
 import com.maggu.maggu.map.dto.*;
 import com.maggu.maggu.map.entity.TourSpot;
@@ -79,6 +78,7 @@ public class MapService {
         return MapPostsResponse.of(features);
     }
 
+    // ----- private methods -----
     // 같은 tourismContentId를 공유하는 게시글 개수
     private Map<String, Long> countByTourismContentId(List<MapPostProjection> projections) {
         return projections.stream()
@@ -96,20 +96,22 @@ public class MapService {
     private List<MapPostProjection> filterByCategory(List<MapPostProjection> projections, MapCategory category) {
 
         Set<String> tourContentIds = projections.stream()
-                .filter(p -> p.getTourismContentId() != null)
                 .map(MapPostProjection::getTourismContentId)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
 
-        // /detailCommon2 api 호출해서 contentTypeId를 얻어서 필터링에 활용
-        // Map<contentId, ContentType>
-        Map<String, ContentType> contentTypesByContentId = tourContentIds.stream()
-                .map(id -> Map.entry(id, tourApiClient.findContentType(id)))
-                .filter(entry -> entry.getValue().isPresent())
-                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().get()));
+        if (tourContentIds.isEmpty()) {
+            return List.of();
+        }
+
+        Set<String> matchedContentIds = tourSpotRepository
+                .findByLocaleAndContentTypeAndContentIdIn(AppLocale.KO, category.getContentType(), tourContentIds)
+                .stream()
+                .map(TourSpot::getContentId)
+                .collect(Collectors.toSet());
 
         return projections.stream()
-                .filter(p -> p.getTourismContentId() != null
-                        && category.getContentType().equals(contentTypesByContentId.get(p.getTourismContentId())))
+                .filter(p -> matchedContentIds.contains(p.getTourismContentId()))
                 .toList();
     }
 

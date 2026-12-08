@@ -30,11 +30,10 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -162,18 +161,6 @@ class MapServiceTest {
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_INPUT_VALUE));
 
             verifyNoInteractions(tourSpotRepository);
-        }
-
-        // TourSpot은 JdbcTemplate upsert로만 생성되어 생성자/빌더가 없으므로 리플렉션으로 만든다
-        private TourSpot tourSpot(AppLocale locale, String contentId, ContentType contentType, String title,
-                                  double lng, double lat) {
-            TourSpot spot = BeanUtils.instantiateClass(TourSpot.class);
-            ReflectionTestUtils.setField(spot, "locale", locale);
-            ReflectionTestUtils.setField(spot, "contentId", contentId);
-            ReflectionTestUtils.setField(spot, "contentType", contentType);
-            ReflectionTestUtils.setField(spot, "title", title);
-            ReflectionTestUtils.setField(spot, "location", GEOMETRY_FACTORY.createPoint(new Coordinate(lng, lat)));
-            return spot;
         }
     }
 
@@ -318,52 +305,79 @@ class MapServiceTest {
         }
 
         @Test
-        @DisplayName("장소 카테고리 필터: 요청한 카테고리와 일치하는 장소의 게시글만 남긴다")
+        @DisplayName("장소 카테고리 필터: KO 관광지 중 요청한 카테고리와 일치하는 장소의 게시글만 남기고, TourAPI는 호출하지 않는다")
         void categoryFilterKeepsOnlyMatchingContentType() {
             MapPostProjection food = projection(1L, "food", 127.05, 37.55, 1, "111", "식당", null);
             MapPostProjection stay = projection(2L, "stay", 127.06, 37.56, 1, "222", "호텔", null);
             given(postRepository.findInBbox(126.8, 37.4, 127.2, 37.7)).willReturn(List.of(food, stay));
-            given(tourApiClient.findContentType("111")).willReturn(Optional.of(ContentType.RESTAURANT));
-            given(tourApiClient.findContentType("222")).willReturn(Optional.of(ContentType.ACCOMMODATION));
+            given(tourSpotRepository.findByLocaleAndContentTypeAndContentIdIn(
+                    AppLocale.KO, ContentType.RESTAURANT, Set.of("111", "222")))
+                    .willReturn(List.of(tourSpot(AppLocale.KO, "111", ContentType.RESTAURANT, "식당", 127.05, 37.55)));
 
             MapPostsResponse response = mapService.getMapPosts(37.4, 126.8, 37.7, 127.2, MapCategory.FOOD);
 
             assertThat(response.features())
                     .extracting(f -> f.properties().postId())
                     .containsExactly(1L);
+            verifyNoInteractions(tourApiClient);
         }
 
         @Test
         @DisplayName("장소 카테고리 필터: tourismContentId가 없는 게시글은 결과에서 제외된다")
         void categoryFilterExcludesPostsWithoutTourismContentId() {
             MapPostProjection noPlace = projection(1L, "noplace", 127.05, 37.55, 1, null, null, null);
+            MapPostProjection food = projection(2L, "food", 127.06, 37.56, 1, "111", "식당", null);
+            given(postRepository.findInBbox(126.8, 37.4, 127.2, 37.7)).willReturn(List.of(noPlace, food));
+            given(tourSpotRepository.findByLocaleAndContentTypeAndContentIdIn(
+                    AppLocale.KO, ContentType.RESTAURANT, Set.of("111")))
+                    .willReturn(List.of(tourSpot(AppLocale.KO, "111", ContentType.RESTAURANT, "식당", 127.06, 37.56)));
+
+            MapPostsResponse response = mapService.getMapPosts(37.4, 126.8, 37.7, 127.2, MapCategory.FOOD);
+
+            assertThat(response.features())
+                    .extracting(f -> f.properties().postId())
+                    .containsExactly(2L);
+        }
+
+        @Test
+        @DisplayName("장소 카테고리 필터: 모든 게시글에 tourismContentId가 없으면 관광지 조회 없이 빈 결과를 반환한다")
+        void categoryFilterSkipsLookupWhenNoPostHasTourismContentId() {
+            MapPostProjection noPlace = projection(1L, "noplace", 127.05, 37.55, 1, null, null, null);
             given(postRepository.findInBbox(126.8, 37.4, 127.2, 37.7)).willReturn(List.of(noPlace));
 
             MapPostsResponse response = mapService.getMapPosts(37.4, 126.8, 37.7, 127.2, MapCategory.FOOD);
 
             assertThat(response.features()).isEmpty();
-            verifyNoInteractions(tourApiClient);
+            verifyNoInteractions(tourSpotRepository, tourApiClient);
         }
 
         @Test
-        @DisplayName("장소 카테고리 필터: 같은 tourismContentId를 공유하는 게시글이 여러 개여도 TourAPI 조회는 한 번만 한다")
-        void categoryFilterDeduplicatesTourApiLookups() {
+        @DisplayName("장소 카테고리 필터: 같은 tourismContentId를 공유하는 게시글이 여러 개여도 중복 제거한 ID로 관광지를 한 번만 조회한다")
+        void categoryFilterDeduplicatesContentIds() {
             MapPostProjection a = projection(1L, "a", 127.05, 37.55, 1, "111", "식당", null);
             MapPostProjection b = projection(2L, "b", 127.06, 37.56, 1, "111", "식당", null);
             given(postRepository.findInBbox(126.8, 37.4, 127.2, 37.7)).willReturn(List.of(a, b));
-            given(tourApiClient.findContentType("111")).willReturn(Optional.of(ContentType.RESTAURANT));
+            given(tourSpotRepository.findByLocaleAndContentTypeAndContentIdIn(
+                    AppLocale.KO, ContentType.RESTAURANT, Set.of("111")))
+                    .willReturn(List.of(tourSpot(AppLocale.KO, "111", ContentType.RESTAURANT, "식당", 127.05, 37.55)));
 
-            mapService.getMapPosts(37.4, 126.8, 37.7, 127.2, MapCategory.FOOD);
+            MapPostsResponse response = mapService.getMapPosts(37.4, 126.8, 37.7, 127.2, MapCategory.FOOD);
 
-            verify(tourApiClient, times(1)).findContentType(eq("111"));
+            assertThat(response.features())
+                    .extracting(f -> f.properties().postId())
+                    .containsExactly(1L, 2L);
+            verify(tourSpotRepository, times(1))
+                    .findByLocaleAndContentTypeAndContentIdIn(AppLocale.KO, ContentType.RESTAURANT, Set.of("111"));
         }
 
         @Test
-        @DisplayName("장소 카테고리 필터: TourAPI가 해당 contentId를 찾지 못하면(빈 Optional) 그 게시글은 제외되고 요청은 실패하지 않는다")
-        void categoryFilterExcludesPostsWhoseContentIdIsNotFound() {
+        @DisplayName("장소 카테고리 필터: tour_spot에 없는 장소(서비스 지역 밖·폐업)의 게시글은 제외되고 요청은 실패하지 않는다")
+        void categoryFilterExcludesPostsWhoseSpotIsNotInTable() {
             MapPostProjection post = projection(1L, "a", 127.05, 37.55, 1, "999", "삭제된 곳", null);
             given(postRepository.findInBbox(126.8, 37.4, 127.2, 37.7)).willReturn(List.of(post));
-            given(tourApiClient.findContentType("999")).willReturn(Optional.empty());
+            given(tourSpotRepository.findByLocaleAndContentTypeAndContentIdIn(
+                    AppLocale.KO, ContentType.RESTAURANT, Set.of("999")))
+                    .willReturn(List.of());
 
             MapPostsResponse response = mapService.getMapPosts(37.4, 126.8, 37.7, 127.2, MapCategory.FOOD);
 
@@ -371,13 +385,13 @@ class MapServiceTest {
         }
 
         @Test
-        @DisplayName("bbox 안에 게시글이 없으면 카테고리 필터여도 TourAPI를 호출하지 않는다")
-        void categoryFilterSkipsTourApiCallWhenNoPostsInBbox() {
+        @DisplayName("bbox 안에 게시글이 없으면 카테고리 필터여도 관광지 조회도 TourAPI 호출도 하지 않는다")
+        void categoryFilterSkipsLookupWhenNoPostsInBbox() {
             given(postRepository.findInBbox(126.8, 37.4, 127.2, 37.7)).willReturn(List.of());
 
             mapService.getMapPosts(37.4, 126.8, 37.7, 127.2, MapCategory.FOOD);
 
-            verifyNoInteractions(tourApiClient);
+            verifyNoInteractions(tourSpotRepository, tourApiClient);
         }
 
         // 카테고리 필터에서 걸러지는 게시글은 getSlug()/getLng() 등 일부 stub이 실제로 안 쓰일 수 있어 lenient 처리
@@ -453,5 +467,17 @@ class MapServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MAP_CONTENT_NOT_FOUND));
         }
+    }
+
+    // TourSpot은 JdbcTemplate upsert로만 생성되어 생성자/빌더가 없으므로 리플렉션으로 만든다
+    private TourSpot tourSpot(AppLocale locale, String contentId, ContentType contentType, String title,
+                              double lng, double lat) {
+        TourSpot spot = BeanUtils.instantiateClass(TourSpot.class);
+        ReflectionTestUtils.setField(spot, "locale", locale);
+        ReflectionTestUtils.setField(spot, "contentId", contentId);
+        ReflectionTestUtils.setField(spot, "contentType", contentType);
+        ReflectionTestUtils.setField(spot, "title", title);
+        ReflectionTestUtils.setField(spot, "location", GEOMETRY_FACTORY.createPoint(new Coordinate(lng, lat)));
+        return spot;
     }
 }

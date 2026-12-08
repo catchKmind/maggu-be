@@ -1,6 +1,7 @@
 package com.maggu.maggu.map.repository;
 
 import com.maggu.maggu.global.entity.enums.AppLocale;
+import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.entity.TourSpot;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -27,4 +28,8 @@ public interface TourSpotRepository extends JpaRepository<TourSpot, Long>, TourS
     List<TourSpot> findByLocaleAndTitleContainingIgnoreCase(AppLocale locale, String keyword, Limit limit);
 
     List<TourSpot> findByLocaleAndContentIdIn(AppLocale locale, Collection<String> contentIds);
+
+    List<TourSpot> findByLocaleAndContentTypeAndContentIdIn(AppLocale locale,
+                                                            ContentType contentType,
+                                                            Collection<String> contentIds);
 }

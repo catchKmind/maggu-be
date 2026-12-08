@@ -148,12 +148,6 @@ public class TourApiClient {
         return parseAreaSpots(rawBody, area, resolved);
     }
 
-    public Optional<ContentType> findContentType(String contentId) {
-        String rawBody = requestDetailCommonRawBody(contentId, AppLocale.KO);
-
-        return parseContentType(rawBody);
-    }
-
     /*
      * 좌표+반경 안의 관광지 후보 조회
      * contentTypeId가 null이면 타입 제한 없이 조회함
@@ -372,11 +366,6 @@ public class TourApiClient {
                 .map(this::toFestivalSpotOrNull)
                 .filter(Objects::nonNull)
                 .toList();
-    }
-
-    private Optional<ContentType> parseContentType(String rawBody) {
-        List<TourSpotItem> spots = parseSpots(rawBody);
-        return spots.isEmpty() ? Optional.empty() : Optional.of(spots.get(0).contentType());
     }
 
     private AreaSpotResult parseAreaSpots(String rawBody, TourServiceArea area, AppLocale locale) {

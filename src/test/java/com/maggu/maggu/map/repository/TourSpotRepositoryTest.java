@@ -393,6 +393,53 @@ class TourSpotRepositoryTest {
         }
     }
 
+    @Nested
+    @DisplayName("findByLocaleAndContentTypeAndContentIdIn")
+    class FindByContentTypeAndContentIdIn {
+
+        @Test
+        @DisplayName("요청한 contentId들 중 contentType이 일치하는 행만 반환한다")
+        void returnsOnlyMatchingContentType() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(
+                    item("1", ContentType.RESTAURANT, "식당", "주소", 126.9770, 37.5796),
+                    item("2", ContentType.ACCOMMODATION, "호텔", "주소", 126.9770, 37.5796),
+                    item("3", ContentType.RESTAURANT, "카페", "주소", 126.9770, 37.5796)), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndContentTypeAndContentIdIn(
+                    AppLocale.KO, ContentType.RESTAURANT, List.of("1", "2", "3"));
+
+            assertThat(result).extracting(TourSpot::getContentId).containsExactlyInAnyOrder("1", "3");
+        }
+
+        @Test
+        @DisplayName("contentType이 일치해도 요청한 contentId 목록에 없는 행은 반환하지 않는다")
+        void excludesSpotsNotInRequestedIds() {
+            tourSpotRepository.upsertAll(AppLocale.KO, List.of(
+                    item("1", ContentType.RESTAURANT, "식당", "주소", 126.9770, 37.5796),
+                    item("2", ContentType.RESTAURANT, "식당2", "주소", 126.9770, 37.5796)), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndContentTypeAndContentIdIn(
+                    AppLocale.KO, ContentType.RESTAURANT, List.of("1", "999"));
+
+            assertThat(result).extracting(TourSpot::getContentId).containsExactly("1");
+        }
+
+        @Test
+        @DisplayName("같은 contentId·contentType이라도 다른 locale의 행은 반환하지 않는다")
+        void returnsOnlyRequestedLocale() {
+            tourSpotRepository.upsertAll(AppLocale.EN, List.of(
+                    item("1", ContentType.RESTAURANT, "Restaurant", "address", 126.9770, 37.5796)), FIRST_SYNC);
+            em.clear();
+
+            List<TourSpot> result = tourSpotRepository.findByLocaleAndContentTypeAndContentIdIn(
+                    AppLocale.KO, ContentType.RESTAURANT, List.of("1"));
+
+            assertThat(result).isEmpty();
+        }
+    }
+
     private TourSpot findSpot(AppLocale locale, String contentId) {
         return tourSpotRepository.findAll().stream()
                 .filter(spot -> spot.getLocale() == locale && spot.getContentId().equals(contentId))
