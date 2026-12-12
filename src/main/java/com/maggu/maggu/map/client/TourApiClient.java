@@ -494,7 +494,7 @@ public class TourApiClient {
                     Double.parseDouble(item.mapY())
             );
         } catch (IllegalArgumentException e) {
-            log.warn("area 배치 항목 파싱 실패, 건너뜀: contentId={}", item.contentId(), e);
+            log.warn("area 배치 항목 파싱 실패, 건너뜀: contentId={}, reason={}", item.contentId(), e.getMessage());
             return null;
         }
     }

@@ -35,10 +35,10 @@ public class TourSpot extends BaseCreatedAtEntity {
     @Column(nullable = false, length = 30)
     private ContentType contentType;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false, length = 500)
     private String title;
 
-    @Column(length = 255)
+    @Column(length = 500)
     private String address;
 
     @Column(nullable = false, columnDefinition = "geometry(Point,4326)")

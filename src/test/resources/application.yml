@@ -1,4 +1,7 @@
 spring:
+  sql:
+    init:
+      mode: never  # schema.sql은 PostGIS 전용(GIST)이라 H2에서 실행하면 실패함
   profiles:
     active: test
   datasource:
