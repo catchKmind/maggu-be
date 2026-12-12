@@ -6,6 +6,7 @@ spring:
     driver-class-name: org.postgresql.Driver
 
   jpa:
+    defer-datasource-initialization: true # Hibernate가 테이블을 만든 뒤에 schema.sql 실행
     hibernate:
       ddl-auto: update
     properties:
@@ -14,6 +15,10 @@ spring:
         format_sql: true
         use_sql_comments: true
 
+  sql:
+    init:
+      mode: always
+
 server:
   port: 8080
 
@@ -21,6 +26,8 @@ tourism-api:
   base-url: http://apis.data.go.kr/B551011/KorService2
   eng-base-url: http://apis.data.go.kr/B551011/EngService2
   service-key: ${TOURISM_API_KEY}
+  connect-timeout: 2s
+  read-timeout: 10s
 
 jwt:
   secret: f988e2a0b7efb7f0a487ff23f729aa60d747cc0a2c89aba3569d6ec58c2f2bc49fdbef3426b0cedbdf9242f4f27728f9b7a45fb993030b512bd88ba8d1d9b34a
