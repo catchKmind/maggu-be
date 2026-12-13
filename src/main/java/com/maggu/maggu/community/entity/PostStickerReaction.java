@@ -18,7 +18,6 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// 기존 uq_reaction_post_user(post_id, user_id)는 ddl-auto가 안 지우므로 운영 DB에서 DROP 필요
 @Entity
 @Table(
         name = "post_sticker_reaction",

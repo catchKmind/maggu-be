@@ -39,7 +39,7 @@ public class StickerReactionService {
             reactionRepository.flush();
             toggledStickerId = null;
         } else {
-            reactionRepository.save(PostStickerReaction.builder().post(post).user(user).sticker(sticker).build());
+            reactionRepository.saveAndFlush(PostStickerReaction.builder().post(post).user(user).sticker(sticker).build());
         }
 
         List<StickerReactionItem> stickerReactions = postQueryService.getStickerReactions(post, user);

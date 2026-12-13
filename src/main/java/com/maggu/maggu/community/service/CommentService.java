@@ -12,6 +12,7 @@ import com.maggu.maggu.community.repository.CommentLikeRepository;
 import com.maggu.maggu.community.repository.CommentRepository;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
+import com.maggu.maggu.global.storage.CloudFrontUrlResolver;
 import com.maggu.maggu.user.entity.AppUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ public class CommentService {
     private final CommentRepository commentRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final PostQueryService postQueryService;
+    private final CloudFrontUrlResolver cloudFrontUrlResolver;
 
     @Transactional
     public CommentCreateResponse createComment(AppUser writer, Long postId, CommentCreateRequest request) {
@@ -164,6 +166,7 @@ public class CommentService {
         return CommentResponse.builder()
                 .commentId(comment.getId())
                 .writerNickname(nickname)
+                .writerProfileImageUrl(writerProfileImageUrl(comment.getUser()))
                 .isPostWriter(isPostWriter)
                 .content(comment.getContent())
                 .likeCount(comment.getLikeCount())
@@ -171,5 +174,12 @@ public class CommentService {
                 .createdAt(comment.getCreatedAt())
                 .replies(replies)
                 .build();
+    }
+
+    private String writerProfileImageUrl(AppUser user) {
+        if (user == null) {
+            return null;
+        }
+        return cloudFrontUrlResolver.toPublicUrl(user.getProfileImageUrl());
     }
 }
