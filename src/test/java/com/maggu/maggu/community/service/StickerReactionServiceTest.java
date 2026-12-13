@@ -66,7 +66,30 @@ class StickerReactionServiceTest {
 
             assertThat(result.getToggledStickerId()).isEqualTo(1L);
             assertThat(result.getMyReactionStickerIds()).containsExactlyInAnyOrder(1L, 2L);
-            verify(reactionRepository).save(any(PostStickerReaction.class));
+            verify(reactionRepository).saveAndFlush(any(PostStickerReaction.class));
+            verify(reactionRepository, never()).delete(any());
+        }
+
+        @Test
+        @DisplayName("다른 사람이 단 스티커를 누르면 내 공감이 추가되고 기존 스티커는 유지된다")
+        void addsEmpathyToSomeoneElsesSticker() {
+            AppUser me = appUser(2L);
+            AppUser writer = appUser(1L);
+            Post post = post(10L, writer);
+            Sticker heart = sticker(1L, "heart");
+            given(postQueryService.getActivePost(10L)).willReturn(post);
+            given(stickerRepository.findById(1L)).willReturn(Optional.of(heart));
+            given(reactionRepository.findByPostAndUserAndSticker(post, me, heart)).willReturn(Optional.empty());
+            given(postQueryService.getStickerReactions(post, me)).willReturn(List.of(
+                    new StickerReactionItem(1L, "https://cdn/heart.png", 2, true),
+                    new StickerReactionItem(2L, "https://cdn/smile.png", 1, true)
+            ));
+
+            StickerReactionResponse result = stickerReactionService.react(me, 10L, 1L);
+
+            assertThat(result.getToggledStickerId()).isEqualTo(1L);
+            assertThat(result.getMyReactionStickerIds()).containsExactlyInAnyOrder(1L, 2L);
+            verify(reactionRepository).saveAndFlush(any(PostStickerReaction.class));
             verify(reactionRepository, never()).delete(any());
         }
 
@@ -89,7 +112,7 @@ class StickerReactionServiceTest {
             assertThat(result.getToggledStickerId()).isNull();
             assertThat(result.getMyReactionStickerIds()).containsExactly(2L);
             verify(reactionRepository).delete(existing);
-            verify(reactionRepository, never()).save(any());
+            verify(reactionRepository, never()).saveAndFlush(any());
         }
     }
 

@@ -2,6 +2,7 @@ package com.maggu.maggu.community.service;
 
 import com.maggu.maggu.community.dto.request.CommentCreateRequest;
 import com.maggu.maggu.community.dto.response.CommentCreateResponse;
+import com.maggu.maggu.community.dto.response.CommentResponse;
 import com.maggu.maggu.community.entity.Comment;
 import com.maggu.maggu.community.entity.PostCategory;
 import com.maggu.maggu.community.repository.CommentLikeRepository;
@@ -9,6 +10,7 @@ import com.maggu.maggu.community.repository.CommentRepository;
 import com.maggu.maggu.global.entity.enums.Provider;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
+import com.maggu.maggu.global.storage.CloudFrontUrlResolver;
 import com.maggu.maggu.post.entity.Post;
 import com.maggu.maggu.user.entity.AppUser;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,6 +44,9 @@ class CommentServiceTest {
 
     @Mock
     private PostQueryService postQueryService;
+
+    @Mock
+    private CloudFrontUrlResolver cloudFrontUrlResolver;
 
     @InjectMocks
     private CommentService commentService;
@@ -174,6 +180,34 @@ class CommentServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting(ex -> ((BusinessException) ex).getErrorCode())
                     .isEqualTo(ErrorCode.COMMENT_ACCESS_DENIED);
+        }
+    }
+
+    @Nested
+    @DisplayName("getComments")
+    class GetComments {
+
+        @Test
+        @DisplayName("댓글 작성자의 프로필 이미지를 CDN URL로 내려준다")
+        void includesWriterProfileImage() {
+            AppUser writer = appUser(1L);
+            ReflectionTestUtils.setField(writer, "profileImageUrl", "PROFILE/1/uuid.png");
+            Post post = post(10L, writer);
+            Comment root = comment(1L, post, writer, null, "댓글");
+            given(postQueryService.getActivePost(10L)).willReturn(post);
+            given(commentRepository.findByPostAndParentCommentIsNullAndDeletedFalseOrderByCreatedAtAsc(post))
+                    .willReturn(List.of(root));
+            given(commentRepository.findByParentCommentInAndDeletedFalseOrderByCreatedAtAsc(List.of(root)))
+                    .willReturn(List.of());
+            given(commentLikeRepository.findByUserAndCommentIn(writer, List.of(root))).willReturn(List.of());
+            given(cloudFrontUrlResolver.toPublicUrl("PROFILE/1/uuid.png"))
+                    .willReturn("https://cdn.example.com/PROFILE/1/uuid.png");
+
+            List<CommentResponse> result = commentService.getComments(10L, writer);
+
+            assertThat(result).hasSize(1);
+            assertThat(result.get(0).getWriterProfileImageUrl())
+                    .isEqualTo("https://cdn.example.com/PROFILE/1/uuid.png");
         }
     }
 

@@ -161,6 +161,7 @@ public class PostQueryService {
                 .postId(post.getId())
                 .slug(post.getSlug())
                 .writerNickname(post.getUser() != null ? post.getUser().getNickname() : "탈퇴한 회원")
+                .writerProfileImageUrl(writerProfileImageUrl(post.getUser()))
                 .content(post.getContent())
                 .imageUrls(imageUrls)
                 .placeName(post.getPlaceName())
@@ -190,6 +191,7 @@ public class PostQueryService {
                 .postId(post.getId())
                 .slug(post.getSlug())
                 .writerNickname(post.getUser() != null ? post.getUser().getNickname() : "탈퇴한 회원")
+                .writerProfileImageUrl(writerProfileImageUrl(post.getUser()))
                 .content(post.getContent())
                 .imageUrls(imageUrls)
                 .placeName(post.getPlaceName())
@@ -205,6 +207,13 @@ public class PostQueryService {
                 .createdAt(post.getCreatedAt())
                 .updatedAt(post.getUpdatedAt())
                 .build();
+    }
+
+    private String writerProfileImageUrl(AppUser user) {
+        if (user == null) {
+            return null;
+        }
+        return cloudFrontUrlResolver.toPublicUrl(user.getProfileImageUrl());
     }
 
     private List<StickerReactionItem> toReactionItemsFromStickerCounts(
