@@ -31,4 +31,6 @@ public interface PlaceScrapRepository extends JpaRepository<PlaceScrap, Long> {
 
     @Query("SELECT DISTINCT p.sticker.id FROM PlaceScrap p WHERE p.sticker IN :stickers")
     Set<Long> findStickerIdsInUse(@Param("stickers") List<Sticker> stickers);
+
+    List<PlaceScrap> findAllByIdInAndPlaceFolder(List<Long> placeScrapIds, PlaceFolder placeFolder);
 }

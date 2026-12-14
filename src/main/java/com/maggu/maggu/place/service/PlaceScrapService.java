@@ -7,10 +7,8 @@ import com.maggu.maggu.global.response.CursorPageResponse;
 import com.maggu.maggu.map.entity.TourSpot;
 import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
-import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
-import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
-import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
-import com.maggu.maggu.place.dto.response.PlaceScrapResponse;
+import com.maggu.maggu.place.dto.request.PlaceScrapsDeleteRequest;
+import com.maggu.maggu.place.dto.response.*;
 import com.maggu.maggu.place.entity.PlaceFolder;
 import com.maggu.maggu.place.entity.PlaceScrap;
 import com.maggu.maggu.place.repository.PlaceFolderRepository;
@@ -89,6 +87,18 @@ public class PlaceScrapService {
                 .totalScrapCount(placeScrapRepository.countByPlaceFolder(placeFolder))
                 .placeFolder(PlaceFolderResponse.from(placeFolder))
                 .placeScraps(page)
+                .build();
+    }
+
+    @Transactional
+    public PlaceScrapsDeleteResponse deletePlaceScraps(AppUser user, PlaceScrapsDeleteRequest request) {
+        PlaceFolder placeFolder = resolvePlaceFolder(user, request.placeFolderId());
+
+        List<PlaceScrap> scraps = placeScrapRepository.findAllByIdInAndPlaceFolder(request.placeScrapIds(), placeFolder);
+        placeScrapRepository.deleteAllInBatch(scraps);
+
+        return PlaceScrapsDeleteResponse.builder()
+                .placeScrapIds(scraps.stream().map(PlaceScrap::getId).toList())
                 .build();
     }
 

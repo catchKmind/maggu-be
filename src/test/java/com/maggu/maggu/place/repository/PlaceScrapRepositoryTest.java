@@ -171,4 +171,42 @@ class PlaceScrapRepositoryTest {
             assertThat(result).isEqualTo(2);
         }
     }
+
+    @Nested
+    @DisplayName("findAllByIdInAndPlaceFolder")
+    class FindAllByIdInAndPlaceFolder {
+
+        @Test
+        @DisplayName("요청한 ID 중 해당 폴더에 담긴 스크랩만 반환하고, 다른 폴더의 스크랩과 없는 ID는 제외한다")
+        void returnsOnlyRequestedScrapsInFolder() {
+            PlaceFolder otherFolder = persistFolder("가본 곳", "📍");
+            PlaceScrap requested = persistScrap(folder, "11111", Instant.parse("2026-10-01T00:00:00Z"));
+            persistScrap(folder, "22222", Instant.parse("2026-10-02T00:00:00Z"));
+            PlaceScrap inOtherFolder = persistScrap(otherFolder, "33333", Instant.parse("2026-10-03T00:00:00Z"));
+            em.clear();
+
+            List<PlaceScrap> result = placeScrapRepository.findAllByIdInAndPlaceFolder(
+                    List.of(requested.getId(), inOtherFolder.getId(), 999_999L), folder);
+
+            assertThat(result).extracting(PlaceScrap::getId).containsExactly(requested.getId());
+        }
+    }
+
+    @Nested
+    @DisplayName("deleteAllInBatch")
+    class DeleteAllInBatch {
+
+        @Test
+        @DisplayName("지정한 스크랩만 삭제하고 나머지 스크랩과 스티커는 유지한다")
+        void deletesOnlyGivenScrapsAndKeepsSticker() {
+            PlaceScrap target = persistScrap(folder, "11111", Instant.parse("2026-10-01T00:00:00Z"));
+            PlaceScrap remaining = persistScrap(folder, "22222", Instant.parse("2026-10-02T00:00:00Z"));
+
+            placeScrapRepository.deleteAllInBatch(List.of(target));
+            em.clear();
+
+            assertThat(placeScrapRepository.findAll()).extracting(PlaceScrap::getId).containsExactly(remaining.getId());
+            assertThat(em.find(Sticker.class, sticker.getId())).isNotNull();
+        }
+    }
 }
