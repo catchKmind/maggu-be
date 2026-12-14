@@ -8,9 +8,11 @@ import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.entity.TourSpot;
 import com.maggu.maggu.map.repository.TourSpotRepository;
 import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
+import com.maggu.maggu.place.dto.request.PlaceScrapsDeleteRequest;
 import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapResponse;
+import com.maggu.maggu.place.dto.response.PlaceScrapsDeleteResponse;
 import com.maggu.maggu.place.entity.PlaceFolder;
 import com.maggu.maggu.place.entity.PlaceScrap;
 import com.maggu.maggu.place.repository.PlaceFolderRepository;
@@ -452,6 +454,90 @@ class PlaceScrapServiceTest {
             assertThatThrownBy(() -> placeScrapService.createPlaceScrap(user, request))
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PLACE_SCRAP_DUPLICATE));
+        }
+    }
+
+    @Nested
+    @DisplayName("deletePlaceScraps")
+    class DeletePlaceScraps {
+
+        @Test
+        @DisplayName("폴더에 담긴 스크랩을 삭제하고 삭제된 ID를 반환한다")
+        void deletesScrapsInFolder() {
+            AppUser user = appUserWithId(1L, "나그네");
+            PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
+            Sticker sticker = sticker(2L, user);
+            List<PlaceScrap> scraps = List.of(
+                    placeScrap(101L, user, "11111", sticker, folder),
+                    placeScrap(102L, user, "22222", sticker, folder));
+            given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
+            given(placeScrapRepository.findAllByIdInAndPlaceFolder(List.of(101L, 102L), folder)).willReturn(scraps);
+
+            PlaceScrapsDeleteResponse result = placeScrapService.deletePlaceScraps(
+                    user, new PlaceScrapsDeleteRequest(3L, List.of(101L, 102L)));
+
+            assertThat(result.placeScrapIds()).containsExactly(101L, 102L);
+            verify(placeScrapRepository).deleteAllInBatch(scraps);
+        }
+
+        @Test
+        @DisplayName("폴더에 없는 ID가 섞여 있으면 예외 없이 건너뛰고 실제로 삭제된 ID만 반환한다")
+        void skipsIdsNotInFolder() {
+            AppUser user = appUserWithId(1L, "나그네");
+            PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
+            List<PlaceScrap> found = List.of(placeScrap(101L, user, "11111", sticker(2L, user), folder));
+            given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
+            given(placeScrapRepository.findAllByIdInAndPlaceFolder(List.of(101L, 999L), folder)).willReturn(found);
+
+            PlaceScrapsDeleteResponse result = placeScrapService.deletePlaceScraps(
+                    user, new PlaceScrapsDeleteRequest(3L, List.of(101L, 999L)));
+
+            assertThat(result.placeScrapIds()).containsExactly(101L);
+            verify(placeScrapRepository).deleteAllInBatch(found);
+        }
+
+        @Test
+        @DisplayName("삭제할 스크랩이 하나도 없으면 예외 없이 빈 목록을 반환한다")
+        void returnsEmptyWhenNothingToDelete() {
+            AppUser user = appUserWithId(1L, "나그네");
+            PlaceFolder folder = placeFolder(3L, user, "가보고 싶은 곳", "✈️", false);
+            given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
+            given(placeScrapRepository.findAllByIdInAndPlaceFolder(List.of(999L), folder)).willReturn(List.of());
+
+            PlaceScrapsDeleteResponse result = placeScrapService.deletePlaceScraps(
+                    user, new PlaceScrapsDeleteRequest(3L, List.of(999L)));
+
+            assertThat(result.placeScrapIds()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("존재하지 않는 폴더면 예외를 던지고 삭제하지 않는다")
+        void throwsWhenPlaceFolderNotFound() {
+            AppUser user = appUserWithId(1L, "나그네");
+            given(placeFolderRepository.findById(3L)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> placeScrapService.deletePlaceScraps(
+                    user, new PlaceScrapsDeleteRequest(3L, List.of(101L))))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PLACE_FOLDER_NOT_FOUND));
+
+            verifyNoInteractions(placeScrapRepository);
+        }
+
+        @Test
+        @DisplayName("다른 유저 소유 폴더면 예외를 던지고 삭제하지 않는다")
+        void throwsWhenPlaceFolderNotOwned() {
+            AppUser user = appUserWithId(1L, "나그네");
+            AppUser otherUser = appUserWithId(2L, "다른유저");
+            PlaceFolder folder = placeFolder(3L, otherUser, "남의 폴더", "📍", false);
+            given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
+
+            assertThatThrownBy(() -> placeScrapService.deletePlaceScraps(
+                    user, new PlaceScrapsDeleteRequest(3L, List.of(101L))))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PLACE_FOLDER_ACCESS_DENIED));
+
+            verifyNoInteractions(placeScrapRepository);
         }
     }
 

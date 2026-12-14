@@ -10,10 +10,12 @@ import com.maggu.maggu.global.response.CursorPageResponse;
 import com.maggu.maggu.global.security.CustomUserDetails;
 import com.maggu.maggu.global.security.jwt.JwtAuthenticationFilter;
 import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
+import com.maggu.maggu.place.dto.request.PlaceScrapsDeleteRequest;
 import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapResponse;
+import com.maggu.maggu.place.dto.response.PlaceScrapsDeleteResponse;
 import com.maggu.maggu.place.service.PlaceScrapService;
 import com.maggu.maggu.user.entity.AppUser;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +36,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.stream.LongStream;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -401,6 +404,158 @@ class PlaceScrapControllerTest {
                             .placeFolderId(3L).name("가보고 싶은 곳").icon("✈️").isDefault(false).build())
                     .placeScraps(page)
                     .build();
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /api/v1/my-places/bulk-delete")
+    class DeletePlaceScraps {
+
+        private static final String URL = "/api/v1/my-places/bulk-delete";
+
+        @Test
+        @DisplayName("정상 요청이면 요청 값을 서비스에 전달하고 삭제된 스크랩 ID 목록을 반환한다")
+        void deletesPlaceScraps() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            PlaceScrapsDeleteRequest request = new PlaceScrapsDeleteRequest(3L, List.of(101L, 102L, 999L));
+            given(placeScrapService.deletePlaceScraps(any(), eq(request))).willReturn(response(List.of(101L, 102L)));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true))
+                    .andExpect(jsonPath("$.data.placeScrapIds.length()").value(2))
+                    .andExpect(jsonPath("$.data.placeScrapIds[0]").value(101))
+                    .andExpect(jsonPath("$.data.placeScrapIds[1]").value(102));
+        }
+
+        @Test
+        @DisplayName("placeScrapIds가 정확히 100개면 정상 처리한다")
+        void acceptsExactlyMaxSize() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            List<Long> ids = LongStream.rangeClosed(1, 100).boxed().toList();
+            given(placeScrapService.deletePlaceScraps(any(), any())).willReturn(response(ids));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceScrapsDeleteRequest(3L, ids))))
+                    .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("placeScrapIds가 100개를 넘으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenTooMany() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            List<Long> ids = LongStream.rangeClosed(1, 101).boxed().toList();
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceScrapsDeleteRequest(3L, ids))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeScrapService);
+        }
+
+        @Test
+        @DisplayName("placeFolderId가 없으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenPlaceFolderIdMissing() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"placeScrapIds\": [101]}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeScrapService);
+        }
+
+        @Test
+        @DisplayName("placeScrapIds가 비어 있으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenEmpty() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"placeFolderId\": 3, \"placeScrapIds\": []}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeScrapService);
+        }
+
+        @Test
+        @DisplayName("placeScrapIds 필드가 없으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenPlaceScrapIdsMissing() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"placeFolderId\": 3}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeScrapService);
+        }
+
+        @Test
+        @DisplayName("placeScrapIds에 null 원소가 있으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenNullElement() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"placeFolderId\": 3, \"placeScrapIds\": [101, null]}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeScrapService);
+        }
+
+        @Test
+        @DisplayName("존재하지 않는 폴더면 404를 반환한다")
+        void returnsNotFoundWhenPlaceFolderMissing() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            willThrow(new BusinessException(ErrorCode.PLACE_FOLDER_NOT_FOUND))
+                    .given(placeScrapService).deletePlaceScraps(any(), any());
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceScrapsDeleteRequest(3L, List.of(101L)))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("PLACE-002"));
+        }
+
+        @Test
+        @DisplayName("다른 유저 소유 폴더면 403을 반환한다")
+        void returnsForbiddenWhenPlaceFolderNotOwned() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            willThrow(new BusinessException(ErrorCode.PLACE_FOLDER_ACCESS_DENIED))
+                    .given(placeScrapService).deletePlaceScraps(any(), any());
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceScrapsDeleteRequest(3L, List.of(101L)))))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("PLACE-003"));
+        }
+
+        @Test
+        @DisplayName("인증 정보가 없으면 401을 반환하고 서비스는 호출하지 않는다")
+        void returnsUnauthorizedWhenNotAuthenticated() throws Exception {
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceScrapsDeleteRequest(3L, List.of(101L)))))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("AUTH-002"));
+
+            verifyNoInteractions(placeScrapService);
+        }
+
+        private PlaceScrapsDeleteResponse response(List<Long> placeScrapIds) {
+            return PlaceScrapsDeleteResponse.builder().placeScrapIds(placeScrapIds).build();
         }
     }
 
