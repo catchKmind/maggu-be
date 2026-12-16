@@ -11,4 +11,6 @@ public interface PlaceFolderRepository extends JpaRepository<PlaceFolder, Long> 
     List<PlaceFolder> findAllByUserOrderByIsDefaultDescCreatedAtAsc(AppUser user);
 
     boolean existsByUserAndName(AppUser user, String name);
+
+    List<PlaceFolder> findAllByIdInAndUser(List<Long> placeFolderIds, AppUser user);
 }
