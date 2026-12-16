@@ -36,6 +36,7 @@ public enum ErrorCode {
     PLACE_FOLDER_NOT_FOUND(HttpStatus.NOT_FOUND, "PLACE-002", "폴더를 찾을 수 없습니다."),
     PLACE_FOLDER_ACCESS_DENIED(HttpStatus.FORBIDDEN, "PLACE-003", "본인 소유 폴더만 접근할 수 있습니다."),
     PLACE_SCRAP_DUPLICATE(HttpStatus.CONFLICT, "PLACE-004", "이미 저장된 장소입니다."),
+    PLACE_FOLDER_DEFAULT_NOT_DELETABLE(HttpStatus.FORBIDDEN, "PLACE-005", "기본 폴더는 삭제할 수 없습니다."),
 
     // Post
     POST_NOT_FOUND(HttpStatus.NOT_FOUND, "POST-001", "게시글을 찾을 수 없습니다."),
