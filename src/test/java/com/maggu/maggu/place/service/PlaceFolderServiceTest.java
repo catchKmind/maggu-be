@@ -4,16 +4,20 @@ import com.maggu.maggu.global.entity.enums.Provider;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.place.dto.request.PlaceFolderCreateRequest;
+import com.maggu.maggu.place.dto.request.PlaceFoldersDeleteRequest;
+import com.maggu.maggu.place.dto.response.PlaceDeleteResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
 import com.maggu.maggu.place.entity.PlaceFolder;
 import com.maggu.maggu.place.repository.PlaceFolderRepository;
+import com.maggu.maggu.place.repository.PlaceScrapRepository;
 import com.maggu.maggu.user.entity.AppUser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,14 +29,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class PlaceFolderServiceTest {
 
     @Mock
     private PlaceFolderRepository placeFolderRepository;
+
+    @Mock
+    private PlaceScrapRepository placeScrapRepository;
 
     @InjectMocks
     private PlaceFolderService placeFolderService;
@@ -148,6 +157,76 @@ class PlaceFolderServiceTest {
             assertThat(captor.getValue().getUser()).isEqualTo(user);
             assertThat(captor.getValue().getName()).isNotBlank();
             assertThat(captor.getValue().getIcon()).isNotBlank();
+        }
+    }
+
+    @Nested
+    @DisplayName("deletePlaceFolders")
+    class DeletePlaceFolders {
+
+        @Test
+        @DisplayName("폴더 안의 스크랩을 먼저 삭제한 뒤 폴더를 삭제하고, 삭제된 폴더 ID를 반환한다")
+        void deletesScrapsBeforeFolders() {
+            AppUser user = appUser("나그네");
+            List<PlaceFolder> folders = List.of(
+                    placeFolder(2L, user, "가보고 싶은 곳", "✈️", false),
+                    placeFolder(3L, user, "가본 곳", "📍", false));
+            given(placeFolderRepository.findAllByIdInAndUser(List.of(2L, 3L), user)).willReturn(folders);
+
+            PlaceDeleteResponse result = placeFolderService.deletePlaceFolders(
+                    user, new PlaceFoldersDeleteRequest(List.of(2L, 3L)));
+
+            assertThat(result.deletedIds()).containsExactly(2L, 3L);
+            // FK에 ON DELETE CASCADE가 없어 순서가 바뀌면 폴더 삭제가 실패한다
+            InOrder inOrder = inOrder(placeScrapRepository, placeFolderRepository);
+            inOrder.verify(placeScrapRepository).deleteAllByPlaceFolders(folders);
+            inOrder.verify(placeFolderRepository).deleteAllInBatch(folders);
+        }
+
+        @Test
+        @DisplayName("조회되지 않는 ID(없는 폴더, 다른 유저의 폴더)가 섞여 있으면 건너뛰고 실제로 삭제된 ID만 반환한다")
+        void skipsIdsNotFound() {
+            AppUser user = appUser("나그네");
+            List<PlaceFolder> found = List.of(placeFolder(2L, user, "가보고 싶은 곳", "✈️", false));
+            given(placeFolderRepository.findAllByIdInAndUser(List.of(2L, 999L), user)).willReturn(found);
+
+            PlaceDeleteResponse result = placeFolderService.deletePlaceFolders(
+                    user, new PlaceFoldersDeleteRequest(List.of(2L, 999L)));
+
+            assertThat(result.deletedIds()).containsExactly(2L);
+            verify(placeScrapRepository).deleteAllByPlaceFolders(found);
+            verify(placeFolderRepository).deleteAllInBatch(found);
+        }
+
+        @Test
+        @DisplayName("삭제할 폴더가 하나도 없으면 삭제 쿼리 없이 빈 목록을 반환한다")
+        void returnsEmptyWhenNothingToDelete() {
+            AppUser user = appUser("나그네");
+            given(placeFolderRepository.findAllByIdInAndUser(List.of(999L), user)).willReturn(List.of());
+
+            PlaceDeleteResponse result = placeFolderService.deletePlaceFolders(
+                    user, new PlaceFoldersDeleteRequest(List.of(999L)));
+
+            assertThat(result.deletedIds()).isEmpty();
+            verifyNoInteractions(placeScrapRepository);
+            verify(placeFolderRepository, never()).deleteAllInBatch(any());
+        }
+
+        @Test
+        @DisplayName("기본 폴더가 섞여 있으면 예외를 던지고 일반 폴더를 포함해 아무것도 삭제하지 않는다")
+        void throwsWhenDefaultFolderIncluded() {
+            AppUser user = appUser("나그네");
+            given(placeFolderRepository.findAllByIdInAndUser(List.of(2L, 1L), user)).willReturn(List.of(
+                    placeFolder(2L, user, "가보고 싶은 곳", "✈️", false),
+                    placeFolder(1L, user, "내 장소", "❤️", true)));
+
+            assertThatThrownBy(() -> placeFolderService.deletePlaceFolders(
+                    user, new PlaceFoldersDeleteRequest(List.of(2L, 1L))))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.PLACE_FOLDER_DEFAULT_NOT_DELETABLE));
+
+            verifyNoInteractions(placeScrapRepository);
+            verify(placeFolderRepository, never()).deleteAllInBatch(any());
         }
     }
 

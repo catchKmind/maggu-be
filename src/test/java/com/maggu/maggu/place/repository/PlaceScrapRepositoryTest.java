@@ -209,4 +209,25 @@ class PlaceScrapRepositoryTest {
             assertThat(em.find(Sticker.class, sticker.getId())).isNotNull();
         }
     }
+
+    @Nested
+    @DisplayName("deleteAllByPlaceFolders")
+    class DeleteAllByPlaceFolders {
+
+        @Test
+        @DisplayName("지정한 폴더들의 스크랩만 모두 삭제하고 다른 폴더의 스크랩은 유지한다")
+        void deletesOnlyScrapsInGivenFolders() {
+            PlaceFolder secondTarget = persistFolder("가본 곳", "📍");
+            PlaceFolder otherFolder = persistFolder("맛집", "🍜");
+            persistScrap(folder, "11111", Instant.parse("2026-10-01T00:00:00Z"));
+            persistScrap(folder, "22222", Instant.parse("2026-10-02T00:00:00Z"));
+            persistScrap(secondTarget, "11111", Instant.parse("2026-10-03T00:00:00Z"));
+            PlaceScrap remaining = persistScrap(otherFolder, "11111", Instant.parse("2026-10-04T00:00:00Z"));
+
+            placeScrapRepository.deleteAllByPlaceFolders(List.of(folder, secondTarget));
+            em.clear();
+
+            assertThat(placeScrapRepository.findAll()).extracting(PlaceScrap::getId).containsExactly(remaining.getId());
+        }
+    }
 }
