@@ -7,6 +7,8 @@ import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.security.CustomUserDetails;
 import com.maggu.maggu.global.security.jwt.JwtAuthenticationFilter;
 import com.maggu.maggu.place.dto.request.PlaceFolderCreateRequest;
+import com.maggu.maggu.place.dto.request.PlaceFoldersDeleteRequest;
+import com.maggu.maggu.place.dto.response.PlaceDeleteResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
 import com.maggu.maggu.place.service.PlaceFolderService;
@@ -28,8 +30,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.stream.LongStream;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -209,6 +213,131 @@ class PlaceFolderControllerTest {
                     .andExpect(jsonPath("$.code").value("AUTH-002"));
 
             verifyNoInteractions(placeFolderService);
+        }
+    }
+
+    @Nested
+    @DisplayName("POST /api/v1/my-places/folders/bulk-delete")
+    class DeletePlaceFolders {
+
+        private static final String URL = "/api/v1/my-places/folders/bulk-delete";
+
+        @Test
+        @DisplayName("정상 요청이면 요청 값을 서비스에 전달하고 삭제된 폴더 ID 목록을 반환한다")
+        void deletesPlaceFolders() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            PlaceFoldersDeleteRequest request = new PlaceFoldersDeleteRequest(List.of(2L, 3L, 999L));
+            given(placeFolderService.deletePlaceFolders(any(), eq(request))).willReturn(response(List.of(2L, 3L)));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true))
+                    .andExpect(jsonPath("$.data.deletedIds.length()").value(2))
+                    .andExpect(jsonPath("$.data.deletedIds[0]").value(2))
+                    .andExpect(jsonPath("$.data.deletedIds[1]").value(3));
+        }
+
+        @Test
+        @DisplayName("placeFolderIds가 정확히 100개면 정상 처리한다")
+        void acceptsExactlyMaxSize() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            List<Long> ids = LongStream.rangeClosed(1, 100).boxed().toList();
+            given(placeFolderService.deletePlaceFolders(any(), any())).willReturn(response(ids));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceFoldersDeleteRequest(ids))))
+                    .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("placeFolderIds가 100개를 넘으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenTooMany() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            List<Long> ids = LongStream.rangeClosed(1, 101).boxed().toList();
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceFoldersDeleteRequest(ids))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeFolderService);
+        }
+
+        @Test
+        @DisplayName("placeFolderIds가 비어 있으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenEmpty() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"placeFolderIds\": []}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeFolderService);
+        }
+
+        @Test
+        @DisplayName("placeFolderIds 필드가 없으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenPlaceFolderIdsMissing() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeFolderService);
+        }
+
+        @Test
+        @DisplayName("placeFolderIds에 null 원소가 있으면 400을 반환하고 서비스는 호출하지 않는다")
+        void returnsBadRequestWhenNullElement() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"placeFolderIds\": [2, null]}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON-001"));
+
+            verifyNoInteractions(placeFolderService);
+        }
+
+        @Test
+        @DisplayName("기본 폴더가 포함되어 있으면 403을 반환한다")
+        void returnsForbiddenWhenDefaultFolderIncluded() throws Exception {
+            authenticateAs(appUser(1L, "나그네"));
+            willThrow(new BusinessException(ErrorCode.PLACE_FOLDER_DEFAULT_NOT_DELETABLE))
+                    .given(placeFolderService).deletePlaceFolders(any(), any());
+
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceFoldersDeleteRequest(List.of(1L)))))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.code").value("PLACE-005"));
+        }
+
+        @Test
+        @DisplayName("인증 정보가 없으면 401을 반환하고 서비스는 호출하지 않는다")
+        void returnsUnauthorizedWhenNotAuthenticated() throws Exception {
+            mockMvc.perform(post(URL)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(new PlaceFoldersDeleteRequest(List.of(2L)))))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("AUTH-002"));
+
+            verifyNoInteractions(placeFolderService);
+        }
+
+        private PlaceDeleteResponse response(List<Long> deletedIds) {
+            return PlaceDeleteResponse.builder().deletedIds(deletedIds).build();
         }
     }
 

@@ -3,10 +3,13 @@ package com.maggu.maggu.place.service;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.place.dto.request.PlaceFolderCreateRequest;
+import com.maggu.maggu.place.dto.request.PlaceFoldersDeleteRequest;
+import com.maggu.maggu.place.dto.response.PlaceDeleteResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
 import com.maggu.maggu.place.entity.PlaceFolder;
 import com.maggu.maggu.place.repository.PlaceFolderRepository;
+import com.maggu.maggu.place.repository.PlaceScrapRepository;
 import com.maggu.maggu.user.entity.AppUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -23,6 +26,7 @@ public class PlaceFolderService {
     private static final String DEFAULT_PLACE_FOLDER_ICON = "❤️";
 
     private final PlaceFolderRepository placeFolderRepository;
+    private final PlaceScrapRepository placeScrapRepository;
 
     @Transactional
     public List<PlaceFolderResponse> getPlaceFolders(AppUser user) {
@@ -70,5 +74,23 @@ public class PlaceFolderService {
                 .isDefault(true)
                 .user(user)
                 .build());
+    }
+
+    @Transactional
+    public PlaceDeleteResponse deletePlaceFolders(AppUser user, PlaceFoldersDeleteRequest request) {
+        List<PlaceFolder> folders = placeFolderRepository.findAllByIdInAndUser(request.placeFolderIds(), user);
+
+        if (folders.stream().anyMatch(PlaceFolder::isDefault)) {
+            throw new BusinessException(ErrorCode.PLACE_FOLDER_DEFAULT_NOT_DELETABLE);
+        }
+
+        if (!folders.isEmpty()) {
+            placeScrapRepository.deleteAllByPlaceFolders(folders);
+            placeFolderRepository.deleteAllInBatch(folders);
+        }
+
+        return PlaceDeleteResponse.builder()
+                .deletedIds(folders.stream().map(PlaceFolder::getId).toList())
+                .build();
     }
 }

@@ -131,4 +131,31 @@ class PlaceFolderRepositoryTest {
             assertThat(result).isFalse();
         }
     }
+
+    @Nested
+    @DisplayName("findAllByIdInAndUser")
+    class FindAllByIdInAndUser {
+
+        @Test
+        @DisplayName("요청한 ID 중 본인 폴더만 반환하고, 다른 유저의 폴더와 없는 ID는 제외한다")
+        void returnsOnlyRequestedFoldersOwnedByUser() {
+            AppUser other = AppUser.builder()
+                    .provider(Provider.TEST)
+                    .providerUserId("provider-user-2")
+                    .email("other@maggu.com")
+                    .nickname("other")
+                    .build();
+            em.persist(other);
+            PlaceFolder requested = persistFolder(user, "여행", "🐠", false);
+            persistFolder(user, "출장", "💼", false);
+            PlaceFolder othersFolder = persistFolder(other, "다른 유저 폴더", "📍", false);
+            em.flush();
+            em.clear();
+
+            List<PlaceFolder> result = placeFolderRepository.findAllByIdInAndUser(
+                    List.of(requested.getId(), othersFolder.getId(), 999_999L), user);
+
+            assertThat(result).extracting(PlaceFolder::getId).containsExactly(requested.getId());
+        }
+    }
 }
