@@ -91,14 +91,14 @@ public class PlaceScrapService {
     }
 
     @Transactional
-    public PlaceScrapsDeleteResponse deletePlaceScraps(AppUser user, PlaceScrapsDeleteRequest request) {
+    public PlaceDeleteResponse deletePlaceScraps(AppUser user, PlaceScrapsDeleteRequest request) {
         PlaceFolder placeFolder = resolvePlaceFolder(user, request.placeFolderId());
 
         List<PlaceScrap> scraps = placeScrapRepository.findAllByIdInAndPlaceFolder(request.placeScrapIds(), placeFolder);
         placeScrapRepository.deleteAllInBatch(scraps);
 
-        return PlaceScrapsDeleteResponse.builder()
-                .placeScrapIds(scraps.stream().map(PlaceScrap::getId).toList())
+        return PlaceDeleteResponse.builder()
+                .deletedIds(scraps.stream().map(PlaceScrap::getId).toList())
                 .build();
     }
 

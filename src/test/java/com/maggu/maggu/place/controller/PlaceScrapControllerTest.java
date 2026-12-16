@@ -15,7 +15,7 @@ import com.maggu.maggu.place.dto.response.PlaceFolderResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapResponse;
-import com.maggu.maggu.place.dto.response.PlaceScrapsDeleteResponse;
+import com.maggu.maggu.place.dto.response.PlaceDeleteResponse;
 import com.maggu.maggu.place.service.PlaceScrapService;
 import com.maggu.maggu.user.entity.AppUser;
 import org.junit.jupiter.api.AfterEach;
@@ -408,10 +408,10 @@ class PlaceScrapControllerTest {
     }
 
     @Nested
-    @DisplayName("POST /api/v1/my-places/bulk-delete")
+    @DisplayName("POST /api/v1/my-places/scraps/bulk-delete")
     class DeletePlaceScraps {
 
-        private static final String URL = "/api/v1/my-places/bulk-delete";
+        private static final String URL = "/api/v1/my-places/scraps/bulk-delete";
 
         @Test
         @DisplayName("정상 요청이면 요청 값을 서비스에 전달하고 삭제된 스크랩 ID 목록을 반환한다")
@@ -425,9 +425,9 @@ class PlaceScrapControllerTest {
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.data.placeScrapIds.length()").value(2))
-                    .andExpect(jsonPath("$.data.placeScrapIds[0]").value(101))
-                    .andExpect(jsonPath("$.data.placeScrapIds[1]").value(102));
+                    .andExpect(jsonPath("$.data.deletedIds.length()").value(2))
+                    .andExpect(jsonPath("$.data.deletedIds[0]").value(101))
+                    .andExpect(jsonPath("$.data.deletedIds[1]").value(102));
         }
 
         @Test
@@ -554,8 +554,8 @@ class PlaceScrapControllerTest {
             verifyNoInteractions(placeScrapService);
         }
 
-        private PlaceScrapsDeleteResponse response(List<Long> placeScrapIds) {
-            return PlaceScrapsDeleteResponse.builder().placeScrapIds(placeScrapIds).build();
+        private PlaceDeleteResponse response(List<Long> deletedIds) {
+            return PlaceDeleteResponse.builder().deletedIds(deletedIds).build();
         }
     }
 

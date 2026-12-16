@@ -6,7 +6,7 @@ import com.maggu.maggu.place.dto.request.PlaceScrapCreateRequest;
 import com.maggu.maggu.place.dto.request.PlaceScrapsDeleteRequest;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
-import com.maggu.maggu.place.dto.response.PlaceScrapsDeleteResponse;
+import com.maggu.maggu.place.dto.response.PlaceDeleteResponse;
 import com.maggu.maggu.place.service.PlaceScrapService;
 import com.maggu.maggu.user.entity.AppUser;
 import io.swagger.v3.oas.annotations.Operation;
@@ -58,9 +58,9 @@ public class PlaceScrapController {
             description = "지정한 폴더에 담긴 장소 스크랩을 삭제한다. (한 번에 최대 100개까지 요청 가능) \n " +
                     "- 없는 폴더면 404(PLACE-002), 다른 유저의 폴더면 403(PLACE-003) 반환 \n" +
                     "- 해당 폴더에 없는 ID는 무시 \n" +
-                    "- 응답의 placeScrapIds에는 실제로 삭제된 ID만 포함됨")
-    @PostMapping("/bulk-delete")
-    public PlaceScrapsDeleteResponse deletePlaceScraps(
+                    "- 응답의 deletedIds에는 실제로 삭제된 ID만 포함됨")
+    @PostMapping("/scraps/bulk-delete")
+    public PlaceDeleteResponse deletePlaceScraps(
             @CurrentUser AppUser user,
             @Valid @RequestBody PlaceScrapsDeleteRequest request
     ) {

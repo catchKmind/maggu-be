@@ -12,7 +12,7 @@ import com.maggu.maggu.place.dto.request.PlaceScrapsDeleteRequest;
 import com.maggu.maggu.place.dto.response.PlaceFolderScrapsResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapCreateResponse;
 import com.maggu.maggu.place.dto.response.PlaceScrapResponse;
-import com.maggu.maggu.place.dto.response.PlaceScrapsDeleteResponse;
+import com.maggu.maggu.place.dto.response.PlaceDeleteResponse;
 import com.maggu.maggu.place.entity.PlaceFolder;
 import com.maggu.maggu.place.entity.PlaceScrap;
 import com.maggu.maggu.place.repository.PlaceFolderRepository;
@@ -473,10 +473,10 @@ class PlaceScrapServiceTest {
             given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
             given(placeScrapRepository.findAllByIdInAndPlaceFolder(List.of(101L, 102L), folder)).willReturn(scraps);
 
-            PlaceScrapsDeleteResponse result = placeScrapService.deletePlaceScraps(
+            PlaceDeleteResponse result = placeScrapService.deletePlaceScraps(
                     user, new PlaceScrapsDeleteRequest(3L, List.of(101L, 102L)));
 
-            assertThat(result.placeScrapIds()).containsExactly(101L, 102L);
+            assertThat(result.deletedIds()).containsExactly(101L, 102L);
             verify(placeScrapRepository).deleteAllInBatch(scraps);
         }
 
@@ -489,10 +489,10 @@ class PlaceScrapServiceTest {
             given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
             given(placeScrapRepository.findAllByIdInAndPlaceFolder(List.of(101L, 999L), folder)).willReturn(found);
 
-            PlaceScrapsDeleteResponse result = placeScrapService.deletePlaceScraps(
+            PlaceDeleteResponse result = placeScrapService.deletePlaceScraps(
                     user, new PlaceScrapsDeleteRequest(3L, List.of(101L, 999L)));
 
-            assertThat(result.placeScrapIds()).containsExactly(101L);
+            assertThat(result.deletedIds()).containsExactly(101L);
             verify(placeScrapRepository).deleteAllInBatch(found);
         }
 
@@ -504,10 +504,10 @@ class PlaceScrapServiceTest {
             given(placeFolderRepository.findById(3L)).willReturn(Optional.of(folder));
             given(placeScrapRepository.findAllByIdInAndPlaceFolder(List.of(999L), folder)).willReturn(List.of());
 
-            PlaceScrapsDeleteResponse result = placeScrapService.deletePlaceScraps(
+            PlaceDeleteResponse result = placeScrapService.deletePlaceScraps(
                     user, new PlaceScrapsDeleteRequest(3L, List.of(999L)));
 
-            assertThat(result.placeScrapIds()).isEmpty();
+            assertThat(result.deletedIds()).isEmpty();
         }
 
         @Test
