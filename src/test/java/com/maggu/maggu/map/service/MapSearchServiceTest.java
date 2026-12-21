@@ -7,6 +7,7 @@ import com.maggu.maggu.global.entity.enums.AppLocale;
 import com.maggu.maggu.global.exception.BusinessException;
 import com.maggu.maggu.global.exception.ErrorCode;
 import com.maggu.maggu.global.response.CursorPageResponse;
+import com.maggu.maggu.global.storage.CloudFrontUrlResolver;
 import com.maggu.maggu.map.client.ContentType;
 import com.maggu.maggu.map.dto.AutocompleteCandidateResponse;
 import com.maggu.maggu.map.dto.MapSpotDetail;
@@ -58,6 +59,9 @@ class MapSearchServiceTest {
     @Mock
     private MapService mapService;
 
+    @Mock
+    private CloudFrontUrlResolver cloudFrontUrlResolver;
+
     @InjectMocks
     private MapSearchService mapSearchService;
 
@@ -101,6 +105,7 @@ class MapSearchServiceTest {
 
             verify(tourSpotRepository).findByLocaleAndTitleContainingIgnoreCase(AppLocale.KO, KEYWORD, Limit.of(AUTOCOMPLETE_MAX_RESULTS));
         }
+
         @Test
         @DisplayName("lang=EN이면 EN 행에서 조회한다")
         void queriesWithRequestLocale() {
@@ -133,7 +138,6 @@ class MapSearchServiceTest {
         void popularSortCallsPopularRepositoryMethod() {
             given(postRepository.findByKeywordPopular(KEYWORD, null, null, null, 3))
                     .willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts(KEYWORD, FeedSort.MOST_SCRAPPED, null, 2);
 
@@ -146,7 +150,6 @@ class MapSearchServiceTest {
         void latestSortCallsLatestRepositoryMethod() {
             given(postRepository.findByKeywordLatest(KEYWORD, null, null, 3))
                     .willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts(KEYWORD, FeedSort.LATEST, null, 2);
 
@@ -159,7 +162,6 @@ class MapSearchServiceTest {
         void requestsOneMoreThanRequestedSize() {
             given(postRepository.findByKeywordPopular(KEYWORD, null, null, null, 21))
                     .willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts(KEYWORD, FeedSort.MOST_SCRAPPED, null, 20);
 
@@ -221,7 +223,6 @@ class MapSearchServiceTest {
         void returnsEmptyResponseWhenNoPosts() {
             given(postRepository.findByKeywordPopular(KEYWORD, null, null, null, 3))
                     .willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             CursorPageResponse<PostFeedItemResponse> response =
                     mapSearchService.searchPosts(KEYWORD, FeedSort.MOST_SCRAPPED, null, 2);
@@ -229,6 +230,7 @@ class MapSearchServiceTest {
             assertThat(response.getContent()).isEmpty();
             assertThat(response.isHasNext()).isFalse();
             assertThat(response.getNextCursor()).isNull();
+            verifyNoInteractions(postImageRepository);
         }
 
         @Test
@@ -237,7 +239,6 @@ class MapSearchServiceTest {
             FeedCursor cursor = new FeedCursor(15, Instant.ofEpochMilli(5_000), 42L);
             given(postRepository.findByKeywordPopular(KEYWORD, 15, Instant.ofEpochMilli(5_000), 42L, 3))
                     .willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts(KEYWORD, FeedSort.MOST_SCRAPPED, cursor.encode(), 2);
 
@@ -258,7 +259,6 @@ class MapSearchServiceTest {
         @DisplayName("키워드가 'Hot Places'이고 POPULAR 정렬이면 키워드 매칭 없이 전체 인기순 조회 메서드를 호출한다")
         void hotPlacesKeywordWithPopularSortCallsFindAllPopular() {
             given(postRepository.findAllPopular(null, null, null, 3)).willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts("Hot Places", FeedSort.MOST_SCRAPPED, null, 2);
 
@@ -270,7 +270,6 @@ class MapSearchServiceTest {
         @DisplayName("키워드가 'POPULAR'이고 LATEST 정렬이면 키워드 매칭 없이 전체 최신순 조회 메서드를 호출한다")
         void popularKeywordWithLatestSortCallsFindAllLatest() {
             given(postRepository.findAllLatest(null, null, 3)).willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts("POPULAR", FeedSort.LATEST, null, 2);
 
@@ -282,7 +281,6 @@ class MapSearchServiceTest {
         @DisplayName("키워드가 '인기'면 대소문자/공백과 무관하게 텍스트 매칭을 건너뛴다")
         void koreanPopularKeywordSkipsTextMatch() {
             given(postRepository.findAllPopular(null, null, null, 3)).willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts(" 인기 ", FeedSort.MOST_SCRAPPED, null, 2);
 
@@ -293,7 +291,6 @@ class MapSearchServiceTest {
         @DisplayName("'Hot Places' 키워드는 대소문자를 구분하지 않는다")
         void hotPlacesKeywordIsCaseInsensitive() {
             given(postRepository.findAllPopular(null, null, null, 3)).willReturn(List.of());
-            given(postImageRepository.findByPostInOrderBySortOrderAsc(List.of())).willReturn(List.of());
 
             mapSearchService.searchPosts("hot places", FeedSort.MOST_SCRAPPED, null, 2);
 
@@ -301,7 +298,7 @@ class MapSearchServiceTest {
         }
 
         @Test
-        @DisplayName("게시글마다 sort_order가 가장 앞선 이미지를 대표 이미지로 채운다")
+        @DisplayName("게시글마다 sort_order가 가장 앞선 이미지를 대표 이미지로 채우고, objectKey를 CDN URL로 변환해 반환한다")
         void fillsRepresentativeImagePerPost() {
             Post postWithImages = post(1L, 10, Instant.ofEpochMilli(1_000));
             List<Post> fetched = List.of(postWithImages);
@@ -309,14 +306,16 @@ class MapSearchServiceTest {
             given(postRepository.findByKeywordPopular(KEYWORD, null, null, null, 3))
                     .willReturn(fetched);
             given(postImageRepository.findByPostInOrderBySortOrderAsc(fetched)).willReturn(List.of(
-                    PostImage.builder().post(postWithImages).imageUrl("https://img/first.jpg").sortOrder(0).build(),
-                    PostImage.builder().post(postWithImages).imageUrl("https://img/second.jpg").sortOrder(1).build()
+                    PostImage.builder().post(postWithImages).imageUrl("POST/1/first.png").sortOrder(0).build(),
+                    PostImage.builder().post(postWithImages).imageUrl("POST/1/second.png").sortOrder(1).build()
             ));
+            given(cloudFrontUrlResolver.toPublicUrl("POST/1/first.png"))
+                    .willReturn("https://cdn.example.com/POST/1/first.png");
 
             CursorPageResponse<PostFeedItemResponse> response =
                     mapSearchService.searchPosts(KEYWORD, FeedSort.MOST_SCRAPPED, null, 2);
 
-            assertThat(response.getContent().get(0).imageUrl()).isEqualTo("https://img/first.jpg");
+            assertThat(response.getContent().get(0).imageUrl()).isEqualTo("https://cdn.example.com/POST/1/first.png");
         }
     }
 
