@@ -1,5 +1,6 @@
 package com.maggu.maggu.map.service;
 
+import com.maggu.maggu.global.storage.CloudFrontUrlResolver;
 import com.maggu.maggu.map.dto.MapSpotDetail;
 import com.maggu.maggu.map.entity.TourSpot;
 import com.maggu.maggu.map.repository.TourSpotRepository;
@@ -40,6 +41,7 @@ public class MapSearchService {
     private final PostImageRepository postImageRepository;
     private final MapService mapService;
     private final TourSpotRepository tourSpotRepository;
+    private final CloudFrontUrlResolver cloudFrontUrlResolver;
 
     public List<AutocompleteCandidateResponse> getAutocompleteCandidates(String keyword) {
         return getAutocompleteCandidates(keyword, AppLocale.KO);
@@ -94,6 +96,13 @@ public class MapSearchService {
 
         CursorPageResponse<Post> postCursorPageResponse = CursorPageResponse.of(posts, size, post -> FeedCursor.from(post).encode());
 
+        if (posts.isEmpty()) {
+            return postCursorPageResponse.map(post -> PostFeedItemResponse.builder()
+                    .postId(post.getId())
+                    .imageUrl(null)
+                    .build());
+        }
+
         Map<Long, String> thumbnailByPostId = postImageRepository.findByPostInOrderBySortOrderAsc(posts).stream()
                 .collect(Collectors.toMap(
                         image -> image.getPost().getId(),
@@ -103,7 +112,7 @@ public class MapSearchService {
 
         return postCursorPageResponse.map(post -> PostFeedItemResponse.builder()
                 .postId(post.getId())
-                .imageUrl(thumbnailByPostId.get(post.getId()))
+                .imageUrl(cloudFrontUrlResolver.toPublicUrl(thumbnailByPostId.get(post.getId())))
                 .build());
     }
 
