@@ -17,11 +17,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.text.ParseException;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -33,13 +36,19 @@ public class AppleJwtValidator {
     private static final String CLAIM_EMAIL = "email";
     private static final String CLAIM_AUD = "aud";
 
-    private final String bundleId;
+    private final Set<String> allowedBundleIds;
     private final AppleJwkSetClient appleJwkSetClient;
     private final Cache<String, RSAKey> publicKeyCache;
     private final Object refreshLock = new Object();
 
     public AppleJwtValidator(AppleProperties appleProperties, AppleJwkSetClient appleJwkSetClient) {
-        this.bundleId = appleProperties.bundleId();
+        String rawBundleId = appleProperties.bundleId();
+        this.allowedBundleIds = StringUtils.hasText(rawBundleId)
+                ? Arrays.stream(rawBundleId.split(","))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toUnmodifiableSet())
+                : Collections.emptySet();
         this.appleJwkSetClient = appleJwkSetClient;
         this.publicKeyCache = Caffeine.newBuilder()
                 .maximumSize(20)
@@ -157,10 +166,10 @@ public class AppleJwtValidator {
 
     private boolean containsAudience(Object aud) {
         if (aud instanceof String audString) {
-            return bundleId.equals(audString);
+            return allowedBundleIds.contains(audString);
         }
         if (aud instanceof Collection<?> audList) {
-            return audList.stream().anyMatch(value -> bundleId.equals(String.valueOf(value)));
+            return audList.stream().anyMatch(value -> allowedBundleIds.contains(String.valueOf(value)));
         }
         return false;
     }
